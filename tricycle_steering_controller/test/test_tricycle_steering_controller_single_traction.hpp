@@ -66,6 +66,7 @@ class TestableTricycleSteeringControllerSingleTraction
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, deactivate_success);
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, reactivate_success);
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, test_update_logic);
+  FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, drive_after_spin);
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, test_update_logic_chained);
   FRIEND_TEST(
     TricycleSteeringControllerSingleTractionTest, receive_message_and_publish_updated_status);
