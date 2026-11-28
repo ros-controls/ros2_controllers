@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
@@ -178,6 +179,57 @@ TEST_F(TricycleSteeringControllerSingleTractionTest, test_update_logic)
       std::isnan(
         interface->get_optional<double>().value_or(std::numeric_limits<double>::quiet_NaN())));
   }
+}
+
+TEST_F(TricycleSteeringControllerSingleTractionTest, drive_after_spin)
+{
+  SetUpController();
+  ASSERT_TRUE(
+    controller_->get_node()
+      ->set_parameter(rclcpp::Parameter("reduce_wheel_speed_until_steering_reached", true))
+      .successful);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  auto time = controller_->get_node()->now();
+  auto update = [&](double linear, double angular, double steering_feedback)
+  {
+    time = time + period;
+    ASSERT_TRUE(state_itfs_[STATE_SINGLE_TRACTION_STEER_AXIS]->set_value(steering_feedback));
+    ControllerReferenceMsg msg;
+    msg.header.stamp = time;
+    msg.twist.linear.x = linear;
+    msg.twist.angular.z = angular;
+    controller_->input_ref_.set(msg);
+    ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  };
+  const auto & traction = command_itfs_[CMD_TRACTION_SINGLE_WHEEL];
+  for (const double yaw : {-1., 1.})
+  {
+    update(0., yaw, 0.);
+    const double spin_angle =
+      command_itfs_[CMD_SINGLE_TRACTION_STEER_WHEEL]->get_optional().value();
+    ASSERT_NEAR(spin_angle, std::atan2(yaw, 0.), COMMON_THRESHOLD);
+    for (const double offset : {-0.001, 0., 0.001})
+    {
+      for (const double linear : {-0.5, 0.5})
+      {
+        update(linear, 0., spin_angle + offset);
+        const double wheel_speed = traction->get_optional().value();
+        EXPECT_GT(linear * wheel_speed, 0.);
+        EXPECT_LT(std::abs(wheel_speed), std::abs(linear) / traction_wheels_radius_);
+      }
+    }
+    update(0., 0., spin_angle);
+    EXPECT_DOUBLE_EQ(traction->get_optional().value(), 0.);
+  }
+
+  const double steering = std::atan2(0.2 * wheelbase_, 0.5);
+  update(0.5, 0.2, steering);
+  EXPECT_NEAR(
+    traction->get_optional().value(), std::hypot(0.5, 0.2 * wheelbase_) / traction_wheels_radius_,
+    COMMON_THRESHOLD);
 }
 
 TEST_F(TricycleSteeringControllerSingleTractionTest, test_update_logic_chained)
