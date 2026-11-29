@@ -663,6 +663,44 @@ TEST_F(SteeringControllersLibraryTest, test_limiter_applies_jerk_and_angular_lim
   EXPECT_NEAR(controller_->last_angular_velocity_, 2 * 1.0 * dt, 1e-9);
 }
 
+TEST_F(SteeringControllersLibraryTest, reference_callback_uses_runtime_updated_timeout)
+{
+  SetUpController("test_steering_controllers_library");
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->set_chained_mode(false);
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_NEAR(controller_->ref_timeout_.seconds(), 0.1, 1e-9);
+
+  // The new timeout is applied in the update loop and must reach the subscriber callback.
+  ASSERT_TRUE(
+    controller_->get_node()->set_parameter(rclcpp::Parameter("reference_timeout", 1.0)).successful);
+  ASSERT_EQ(
+    controller_->update(controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  for (int i = 0; i < 50 && command_publisher_node_->count_subscribers(
+                              command_publisher_->get_topic_name()) == 0;
+       ++i)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ControllerReferenceMsg msg;
+  msg.header.stamp = controller_->get_node()->now() - rclcpp::Duration::from_seconds(0.5);
+  msg.twist.linear.x = 0.7;
+  msg.twist.angular.z = 0.0;
+  command_publisher_->publish(msg);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+  for (int i = 0; i < 100 && controller_->input_ref_.get().twist.linear.x != 0.7; ++i)
+  {
+    executor.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+
+  EXPECT_DOUBLE_EQ(controller_->input_ref_.get().twist.linear.x, 0.7)
+    << "A 0.5 s old reference was rejected although reference_timeout is now 1.0 s";
+}
+
 TEST_F(SteeringControllersLibraryTest, configure_time_parameters_are_read_only)
 {
   SetUpController("test_steering_controllers_library");

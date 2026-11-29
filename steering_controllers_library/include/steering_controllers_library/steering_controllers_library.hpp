@@ -16,6 +16,7 @@
 #define STEERING_CONTROLLERS_LIBRARY__STEERING_CONTROLLERS_LIBRARY_HPP_
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -103,6 +104,9 @@ protected:
   // save the last reference in case of unable to get value from box
   ControllerTwistReferenceMsg current_ref_;
   rclcpp::Duration ref_timeout_ = rclcpp::Duration::from_seconds(0.0);  // 0ms
+  // Copy of ref_timeout_ for reference_callback(), which runs on the executor thread while the
+  // update loop may change the timeout at runtime.
+  std::atomic<int64_t> ref_timeout_ns_{0};
 
   // Command subscribers and Controller State publisher
   rclcpp::Subscription<ControllerTwistReferenceMsg>::SharedPtr ref_subscriber_twist_ = nullptr;

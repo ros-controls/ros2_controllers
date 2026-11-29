@@ -294,6 +294,7 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
 
   // Reference Subscriber
   ref_timeout_ = rclcpp::Duration::from_seconds(params_.reference_timeout);
+  ref_timeout_ns_.store(ref_timeout_.nanoseconds());
   ref_subscriber_twist_ = get_node()->create_subscription<ControllerTwistReferenceMsg>(
     "~/reference", subscribers_qos,
     std::bind(&SteeringControllersLibrary::reference_callback, this, std::placeholders::_1));
@@ -430,8 +431,9 @@ void SteeringControllersLibrary::reference_callback(
     msg->header.stamp = get_node()->now();
   }
   const auto age_of_last_command = get_node()->now() - msg->header.stamp;
+  const auto ref_timeout = rclcpp::Duration::from_nanoseconds(ref_timeout_ns_.load());
 
-  if (ref_timeout_ == rclcpp::Duration::from_seconds(0) || age_of_last_command <= ref_timeout_)
+  if (ref_timeout == rclcpp::Duration::from_seconds(0) || age_of_last_command <= ref_timeout)
   {
     input_ref_.set(*msg);
   }
@@ -442,7 +444,7 @@ void SteeringControllersLibrary::reference_callback(
       "Received message has timestamp %.10f older for %.10f which is more then allowed timeout "
       "(%.4f).",
       rclcpp::Time(msg->header.stamp).seconds(), age_of_last_command.seconds(),
-      ref_timeout_.seconds());
+      ref_timeout.seconds());
   }
 }
 
@@ -634,6 +636,7 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   if (param_listener_->try_update_params(params_))
   {
     ref_timeout_ = rclcpp::Duration::from_seconds(params_.reference_timeout);
+    ref_timeout_ns_.store(ref_timeout_.nanoseconds());
     try
     {
       limiter_linear_->set_params(
