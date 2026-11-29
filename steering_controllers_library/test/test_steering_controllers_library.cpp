@@ -15,7 +15,6 @@
 #include <cmath>
 #include <limits>
 #include <memory>
-#include <queue>
 #include <string>
 #include <vector>
 
@@ -507,10 +506,7 @@ TEST_F(SteeringControllersLibraryTest, test_reset_buffers_clears_limiter_state)
   ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(1.0));
   ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(2.0));
 
-  std::queue<std::array<double, 2>> dirty;
-  dirty.push({{4.0, 5.0}});
-  dirty.push({{6.0, 7.0}});
-  std::swap(controller_->previous_two_commands_, dirty);
+  controller_->previous_two_commands_ = {{{{4.0, 5.0}}, {{6.0, 7.0}}}};
 
   ControllerReferenceMsg dirty_ref;
   dirty_ref.header.stamp = controller_->get_node()->now();
@@ -524,7 +520,6 @@ TEST_F(SteeringControllersLibraryTest, test_reset_buffers_clears_limiter_state)
   {
     EXPECT_TRUE(std::isnan(itf->get_optional().value()));
   }
-  ASSERT_EQ(controller_->previous_two_commands_.size(), 2u);
   EXPECT_EQ(controller_->previous_two_commands_.front(), (std::array<double, 2>{{0.0, 0.0}}));
   EXPECT_EQ(controller_->previous_two_commands_.back(), (std::array<double, 2>{{0.0, 0.0}}));
 

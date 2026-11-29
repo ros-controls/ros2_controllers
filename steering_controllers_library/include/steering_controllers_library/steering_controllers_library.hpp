@@ -18,7 +18,6 @@
 #include <array>
 #include <cmath>
 #include <memory>
-#include <queue>
 #include <string>
 #include <vector>
 
@@ -159,8 +158,9 @@ protected:
   std::unique_ptr<control_toolbox::RateLimiter<double>> limiter_linear_;
   std::unique_ptr<control_toolbox::RateLimiter<double>> limiter_angular_;
 
-  // Previous two commands for jerk limiting: queue of [linear, angular]
-  std::queue<std::array<double, 2>> previous_two_commands_;
+  // Previous two [linear, angular] commands for jerk limiting: front = second to last, back = last.
+  // A fixed-size array, because a std::queue (deque) allocates in the realtime loop.
+  std::array<std::array<double, 2>, 2> previous_two_commands_{};
 
   std::vector<std::string> traction_joints_state_names_;
   std::vector<std::string> steering_joints_state_names_;

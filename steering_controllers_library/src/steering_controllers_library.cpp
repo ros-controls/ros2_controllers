@@ -15,7 +15,6 @@
 #include "steering_controllers_library/steering_controllers_library.hpp"
 
 #include <cmath>
-#include <deque>
 #include <limits>
 #include <memory>
 #include <string>
@@ -533,8 +532,7 @@ void SteeringControllersLibrary::reset_buffers()
     }
   }
 
-  previous_two_commands_ = std::queue<std::array<double, 2>>(
-    std::deque<std::array<double, 2>>{{{0.0, 0.0}}, {{0.0, 0.0}}});
+  previous_two_commands_ = {};
 
   reset_controller_reference_msg(current_ref_, get_node());
   input_ref_.set(current_ref_);
@@ -681,8 +679,7 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
       angular_command, last_angular, second_to_last_angular, period.seconds());
   }
   // Record the zero command on a reference gap too, so the next reference ramps up from the stop.
-  previous_two_commands_.pop();
-  previous_two_commands_.push({{linear_command, angular_command}});
+  previous_two_commands_ = {{previous_two_commands_.back(), {{linear_command, angular_command}}}};
 
   // store limited command for open loop odometry (zero if there is no valid reference)
   last_linear_velocity_ = linear_command;
