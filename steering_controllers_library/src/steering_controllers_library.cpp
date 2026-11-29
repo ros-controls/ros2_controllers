@@ -662,12 +662,14 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   const double ref_linear = ref_0.value_or(std::numeric_limits<double>::quiet_NaN());
   const double ref_angular = ref_1.value_or(std::numeric_limits<double>::quiet_NaN());
 
-  // MOVE ROBOT
+  const bool has_reference = !std::isnan(ref_linear) && !std::isnan(ref_angular);
+  double linear_command = 0.0;
+  double angular_command = 0.0;
 
-  if (!std::isnan(ref_linear) && !std::isnan(ref_angular))
+  if (has_reference)
   {
-    double linear_command = ref_linear;
-    double angular_command = ref_angular;
+    linear_command = ref_linear;
+    angular_command = ref_angular;
 
     double & last_linear = previous_two_commands_.back()[0];
     double & second_to_last_linear = previous_two_commands_.front()[0];
@@ -680,11 +682,33 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
 
     previous_two_commands_.pop();
     previous_two_commands_.push({{linear_command, angular_command}});
+  }
 
-    // store current ref (for open loop odometry)
-    last_linear_velocity_ = linear_command;
-    last_angular_velocity_ = angular_command;
+  // store limited command for open loop odometry (zero if there is no valid reference)
+  last_linear_velocity_ = linear_command;
+  last_angular_velocity_ = angular_command;
 
+  // Odometry must be updated before get_commands(), which uses the steering feedback it stores.
+  // check if odometry set was requested by non-RT thread
+  if (set_odom_requested_.load())
+  {
+    auto param_op = requested_odom_params_.try_get();
+    if (param_op.has_value())
+    {
+      auto params = param_op.value();
+      odometry_.set_odometry(params.x, params.y, params.yaw);
+      set_odom_requested_.store(false);
+    }
+  }
+  else
+  {
+    update_odometry(period);
+  }
+
+  // MOVE ROBOT
+
+  if (has_reference)
+  {
     auto [traction_commands, steering_commands] = odometry_.get_commands(
       linear_command, angular_command, params_.open_loop,
       params_.reduce_wheel_speed_until_steering_reached);
@@ -720,27 +744,8 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
         return controller_interface::return_type::OK;
       }
     }
-
-    // reset for open_loop odometry
-    last_linear_velocity_ = 0.0;
-    last_angular_velocity_ = 0.0;
   }
 
-  // check if odometry set was requested by non-RT thread
-  if (set_odom_requested_.load())
-  {
-    auto param_op = requested_odom_params_.try_get();
-    if (param_op.has_value())
-    {
-      auto params = param_op.value();
-      odometry_.set_odometry(params.x, params.y, params.yaw);
-      set_odom_requested_.store(false);
-    }
-  }
-  else
-  {
-    update_odometry(period);
-  }
   // Publish odometry message
   // Compute and store orientation info
   tf2::Quaternion orientation;
