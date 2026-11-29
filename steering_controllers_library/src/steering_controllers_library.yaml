@@ -134,6 +134,7 @@ steering_controllers_library:
       max_velocity: {
         type: double,
         default_value: .NAN,
+        description: "Maximum velocity in forward direction.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -141,6 +142,7 @@ steering_controllers_library:
       min_velocity: {
         type: double,
         default_value: .NAN,
+        description: "Minimum velocity, i.e. maximum velocity in reverse direction.",
         validation: {
           "control_filters::lt_eq_or_nan<>": [0.0]
         }
@@ -180,6 +182,7 @@ steering_controllers_library:
       max_jerk: {
         type: double,
         default_value: .NAN,
+        description: "Maximum jerk.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -187,6 +190,7 @@ steering_controllers_library:
       min_jerk: {
         type: double,
         default_value: .NAN,
+        description: "Minimum jerk, i.e. maximum jerk in negative direction.",
         validation: {
           "control_filters::lt_eq_or_nan<>": [0.0]
         }
@@ -197,6 +201,7 @@ steering_controllers_library:
       max_velocity: {
         type: double,
         default_value: .NAN,
+        description: "Maximum velocity in positive direction.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -204,6 +209,7 @@ steering_controllers_library:
       min_velocity: {
         type: double,
         default_value: .NAN,
+        description: "Minimum velocity, i.e. maximum velocity in negative direction.",
         validation: {
           "control_filters::lt_eq_or_nan<>": [0.0]
         }
@@ -243,6 +249,7 @@ steering_controllers_library:
       max_jerk: {
         type: double,
         default_value: .NAN,
+        description: "Maximum jerk.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -250,6 +257,7 @@ steering_controllers_library:
       min_jerk: {
         type: double,
         default_value: .NAN,
+        description: "Minimum jerk, i.e. maximum jerk in negative direction.",
         validation: {
           "control_filters::lt_eq_or_nan<>": [0.0]
         }
