@@ -71,7 +71,7 @@ steering_controllers_library
 *****************************
 * Parameter ``tf_frame_prefix`` added with the similar functionality to other controllers. (`#2080 <https://github.com/ros-controls/ros2_controllers/pull/2080>`_).
 * Set odometry service added to be used at runtime. (`#2244 <https://github.com/ros-controls/ros2_controllers/pull/2244>`_).
-* Add reference limiter to the steering controllers library. (`#2413 <https://github.com/ros-controls/ros2_controllers/pull/2413>`_).
+* Add reference limiter to the steering controllers library. Its parameters and ``reference_timeout`` can be changed at runtime; ``position_feedback``, ``velocity_rolling_window_size``, ``base_frame_id``, ``odom_frame_id`` and the covariance diagonals are now read-only. (`#2413 <https://github.com/ros-controls/ros2_controllers/pull/2413>`_).
 * Kinematics for single-drive tricycle added. (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
 
 magnetometer_broadcaster

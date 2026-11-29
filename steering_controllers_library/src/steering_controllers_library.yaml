@@ -69,21 +69,21 @@ steering_controllers_library:
     type: int,
     default_value: 10,
     description: "The number of velocity samples to average together to compute the odometry twist.linear.x and twist.angular.z velocities.",
-    read_only: false,
+    read_only: true,
   }
 
   base_frame_id: {
     type: string,
     default_value: "base_link",
     description: "Base frame_id set to value of base_frame_id.",
-    read_only: false,
+    read_only: true,
   }
 
   odom_frame_id: {
     type: string,
     default_value: "odom",
     description: "Odometry frame_id set to value of odom_frame_id.",
-    read_only: false,
+    read_only: true,
   }
 
   enable_odom_tf: {
@@ -111,14 +111,14 @@ steering_controllers_library:
     type: double_array,
     default_value: [0.0, 7.0, 14.0, 21.0, 28.0, 35.0],
     description: "diagonal values of twist covariance matrix.",
-    read_only: false,
+    read_only: true,
   }
 
   pose_covariance_diagonal: {
     type: double_array,
     default_value: [0.0, 7.0, 14.0, 21.0, 28.0, 35.0],
     description: "diagonal values of pose covariance matrix.",
-    read_only: false,
+    read_only: true,
   }
 
   position_feedback: {
@@ -126,7 +126,7 @@ steering_controllers_library:
     default_value: false,
     description: "Choice of feedback type, if position_feedback is false then ``HW_IF_VELOCITY`` is taken as interface type, if
     position_feedback is true then ``HW_IF_POSITION`` is taken as interface type",
-    read_only: false,
+    read_only: true,
   }
 
   linear:

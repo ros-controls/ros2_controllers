@@ -634,6 +634,28 @@ TEST_F(SteeringControllersLibraryTest, test_limiter_ramps_up_again_after_referen
     max_acceleration * dt / WHEELS_RADIUS_, 1e-6);
 }
 
+TEST_F(SteeringControllersLibraryTest, configure_time_parameters_are_read_only)
+{
+  SetUpController("test_steering_controllers_library");
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  // These are only applied on configure (claimed interfaces, odometry window, message headers),
+  // so a runtime change would silently diverge from the running controller.
+  const std::vector<rclcpp::Parameter> configure_time_params = {
+    rclcpp::Parameter("position_feedback", !controller_->params_.position_feedback),
+    rclcpp::Parameter("velocity_rolling_window_size", 3),
+    rclcpp::Parameter("base_frame_id", "other_base"),
+    rclcpp::Parameter("odom_frame_id", "other_odom"),
+    rclcpp::Parameter("pose_covariance_diagonal", std::vector<double>(6, 1.0)),
+    rclcpp::Parameter("twist_covariance_diagonal", std::vector<double>(6, 1.0)),
+  };
+  for (const auto & param : configure_time_params)
+  {
+    EXPECT_FALSE(controller_->get_node()->set_parameter(param).successful) << param.get_name();
+  }
+}
+
 TEST_F(SteeringControllersLibraryTest, test_speed_limiter_runtime_update)
 {
   // If you set a linear velocity reference without acceleration limits,
