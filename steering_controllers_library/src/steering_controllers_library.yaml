@@ -93,12 +93,6 @@ steering_controllers_library:
     read_only: false,
   }
 
-  publish_limited_velocity: {
-    type: bool,
-    default_value: false,
-    description: "Publish limited velocity value.",
-  }
-
   tf_frame_prefix:
     {
       type: string,

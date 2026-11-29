@@ -701,6 +701,42 @@ TEST_F(SteeringControllersLibraryTest, reference_callback_uses_runtime_updated_t
     << "A 0.5 s old reference was rejected although reference_timeout is now 1.0 s";
 }
 
+TEST_F(SteeringControllersLibraryTest, limited_velocity_published_when_subscribed)
+{
+  auto node_options = controller_->define_custom_node_options();
+  node_options.append_parameter_override("linear.x.max_velocity", rclcpp::ParameterValue(0.1));
+  SetUpController("test_steering_controllers_library", node_options);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->set_chained_mode(true);
+  controller_->export_reference_interfaces();
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  // No parameter is needed: the limited twist is published whenever someone subscribes.
+  EXPECT_FALSE(controller_->get_node()->has_parameter("publish_limited_velocity"));
+
+  ControllerReferenceMsg::SharedPtr received_msg;
+  rclcpp::Node test_subscription_node("test_subscription_node");
+  auto subscription = test_subscription_node.create_subscription<ControllerReferenceMsg>(
+    "/test_steering_controllers_library/cmd_vel_out", 10,
+    [&](const ControllerReferenceMsg::SharedPtr cb_msg) { received_msg = cb_msg; });
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(test_subscription_node.get_node_base_interface());
+
+  for (int i = 0; i < 100 && !received_msg; ++i)
+  {
+    ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(1.5));
+    ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0));
+    ASSERT_EQ(
+      controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
+      controller_interface::return_type::OK);
+    executor.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_TRUE(received_msg) << "No limited velocity was published to a subscriber";
+  EXPECT_DOUBLE_EQ(received_msg->twist.linear.x, 0.1);
+  EXPECT_DOUBLE_EQ(received_msg->twist.angular.z, 0.0);
+}
+
 TEST_F(SteeringControllersLibraryTest, configure_time_parameters_are_read_only)
 {
   SetUpController("test_steering_controllers_library");
