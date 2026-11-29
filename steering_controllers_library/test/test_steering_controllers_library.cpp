@@ -588,6 +588,52 @@ TEST_F(SteeringControllersLibraryTest, test_lifecycle_transitions_reset_limiter_
        "should be ramping up from zero again.";
 }
 
+TEST_F(SteeringControllersLibraryTest, test_limiter_ramps_up_again_after_reference_gap)
+{
+  auto node_options = controller_->define_custom_node_options();
+  node_options.append_parameter_override("linear.x.max_acceleration", rclcpp::ParameterValue(2.0));
+
+  SetUpController("test_steering_controllers_library", node_options);
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->set_chained_mode(true);
+  controller_->export_reference_interfaces();
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const double dt = 0.001;
+  const double linear = 1.0;
+  const double max_acceleration = 2.0;
+  auto update_with = [&](double linear_ref, double angular_ref)
+  {
+    ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(linear_ref));
+    ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(angular_ref));
+    ASSERT_EQ(
+      controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(dt)),
+      controller_interface::return_type::OK);
+  };
+
+  // Ramp up to steady-state.
+  for (int i = 0; i < static_cast<int>(std::floor(linear / max_acceleration / dt)) + 5; ++i)
+  {
+    update_with(linear, 0.0);
+  }
+  ASSERT_NEAR(
+    linear / WHEELS_RADIUS_,
+    controller_->command_interfaces_[CMD_TRACTION_RIGHT_WHEEL].get_optional().value(), 1e-3);
+
+  // A reference gap (timeout or NaN) stops the traction wheels immediately.
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  update_with(nan, nan);
+  ASSERT_DOUBLE_EQ(
+    controller_->command_interfaces_[CMD_TRACTION_RIGHT_WHEEL].get_optional().value(), 0.0);
+
+  // The next reference must ramp up from the stop, not jump back to the old speed.
+  update_with(linear, 0.0);
+  EXPECT_NEAR(
+    controller_->command_interfaces_[CMD_TRACTION_RIGHT_WHEEL].get_optional().value(),
+    max_acceleration * dt / WHEELS_RADIUS_, 1e-6);
+}
+
 TEST_F(SteeringControllersLibraryTest, test_speed_limiter_runtime_update)
 {
   // If you set a linear velocity reference without acceleration limits,
