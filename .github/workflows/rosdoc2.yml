@@ -7,6 +7,7 @@ on:
       - ros2_controllers/doc/**
       - ros2_controllers/rosdoc2.yaml
       - ros2_controllers/package.xml
+      - .github/workflows/rosdoc2.yml
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
