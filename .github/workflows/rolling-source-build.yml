@@ -19,6 +19,8 @@ on:
   pull_request:
     branches:
       - master
+      - '*feature*'
+      - '*feature/**'
     paths:
       - '.github/workflows/rolling-source-build.yml'
   schedule:
