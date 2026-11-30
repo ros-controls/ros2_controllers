@@ -2,8 +2,8 @@
 Changelog for package steering_controllers_library
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+6.11.0 (2026-11-30)
+-------------------
 * Integrate tricycle_controller into steering_controller_library (`#1695 <https://github.com/ros-controls/ros2_controllers/issues/1695>`_)
 * Contributors: Christoph Fröhlich
 

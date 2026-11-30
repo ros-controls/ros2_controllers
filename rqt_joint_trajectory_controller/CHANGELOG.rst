@@ -2,8 +2,8 @@
 Changelog for package rqt_joint_trajectory_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+6.11.0 (2026-11-30)
+-------------------
 * rqt-jtc: reuse is_shutdown_context_error when publishing commands (`#2740 <https://github.com/ros-controls/ros2_controllers/issues/2740>`_)
 * rqt-jtc: remove unused utils (`#2739 <https://github.com/ros-controls/ros2_controllers/issues/2739>`_)
 * rqt-jtc: read the joint limits of all joints, including incomplete ones (`#2738 <https://github.com/ros-controls/ros2_controllers/issues/2738>`_)

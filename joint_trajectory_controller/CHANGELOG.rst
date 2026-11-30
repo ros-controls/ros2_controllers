@@ -2,8 +2,8 @@
 Changelog for package joint_trajectory_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+6.11.0 (2026-11-30)
+-------------------
 * [JTC] Anchor the cancel stop to the last command, and guard the hold against non-finite state (`#2587 <https://github.com/ros-controls/ros2_controllers/issues/2587>`_)
 * Contributors: Marq Rasmussen
 
