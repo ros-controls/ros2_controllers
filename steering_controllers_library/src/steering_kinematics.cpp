@@ -21,6 +21,7 @@
 
 #include "steering_controllers_library/steering_kinematics.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -258,6 +259,11 @@ std::tuple<std::vector<double>, std::vector<double>> SteeringKinematics::get_com
   if (open_loop)
   {
     phi_IK = phi;
+  }
+  else if (config_type_ == TRICYCLE_CONFIG && get_tricycle_nr_traction_wheels() == 1)
+  {
+    // Steering lag after a turn must not amplify traction beyond the requested wheel speed.
+    phi_IK = std::clamp(steer_pos_, -std::abs(phi), std::abs(phi));
   }
   // wheel speed
   Ws = v_bx / wheel_radius_;
