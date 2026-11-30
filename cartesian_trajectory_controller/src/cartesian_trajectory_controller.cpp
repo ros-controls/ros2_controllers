@@ -144,10 +144,7 @@ controller_interface::CallbackReturn CartesianTrajectoryController::on_configure
       ctc_params_.kinematics.tip.c_str(), ctc_params_.kinematics.base.c_str());
     return controller_interface::CallbackReturn::ERROR;
   }
-  // joints may come in any order, so map each chain joint to its index in joints
-  // (empty if a chain joint is missing)
   chain_to_joints_ = joint_trajectory_controller::mapping(chain_joints_, params_.joints);
-  // joints are unique, so equal sizes with every chain joint found means the same set
   if (
     chain_to_joints_.size() != chain_joints_.size() ||
     params_.joints.size() != chain_joints_.size())
