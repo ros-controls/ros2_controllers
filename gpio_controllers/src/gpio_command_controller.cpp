@@ -338,6 +338,15 @@ controller_interface::return_type GpioCommandController::update_gpios_commands()
     return controller_interface::return_type::OK;
   }
 
+  if (gpio_commands_.interface_groups.size() != gpio_commands_.interface_values.size())
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(),
+      "Size of interface_groups (%zu) does not match size of interface_values (%zu)",
+      gpio_commands_.interface_groups.size(), gpio_commands_.interface_values.size());
+    return controller_interface::return_type::ERROR;
+  }
+
   for (std::size_t gpio_index = 0; gpio_index < gpio_commands_.interface_groups.size();
        ++gpio_index)
   {
