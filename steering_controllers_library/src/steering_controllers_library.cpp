@@ -852,8 +852,9 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   }
 
   // Publish limited velocity
-  // Only fill and publish the limited twist when someone listens to it.
-  if (rt_limited_velocity_publisher_ && limited_velocity_publisher_->get_subscription_count() > 0)
+  // Always publish: get_subscription_count() takes middleware locks (and is racy on rmw_zenoh),
+  // while try_publish() only try_locks and hands the message to the non-realtime thread.
+  if (rt_limited_velocity_publisher_)
   {
     limited_velocity_message_.header.stamp = time;
     limited_velocity_message_.twist.linear.x = last_linear_velocity_;

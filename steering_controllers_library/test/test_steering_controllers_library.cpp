@@ -711,7 +711,7 @@ TEST_F(SteeringControllersLibraryTest, limited_velocity_published_when_subscribe
   controller_->export_reference_interfaces();
   ASSERT_TRUE(activate_succeeds(controller_));
 
-  // No parameter is needed: the limited twist is published whenever someone subscribes.
+  // No parameter is needed: the limited twist is always published.
   EXPECT_FALSE(controller_->get_node()->has_parameter("publish_limited_velocity"));
 
   ControllerReferenceMsg::SharedPtr received_msg;
@@ -735,6 +735,26 @@ TEST_F(SteeringControllersLibraryTest, limited_velocity_published_when_subscribe
   ASSERT_TRUE(received_msg) << "No limited velocity was published to a subscriber";
   EXPECT_DOUBLE_EQ(received_msg->twist.linear.x, 0.1);
   EXPECT_DOUBLE_EQ(received_msg->twist.angular.z, 0.0);
+}
+
+TEST_F(SteeringControllersLibraryTest, limited_velocity_published_without_subscriber)
+{
+  auto node_options = controller_->define_custom_node_options();
+  node_options.append_parameter_override("linear.x.max_velocity", rclcpp::ParameterValue(0.1));
+  SetUpController("test_steering_controllers_library", node_options);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->set_chained_mode(true);
+  controller_->export_reference_interfaces();
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(controller_->limited_velocity_publisher_->get_subscription_count(), 0u);
+
+  // The update loop must not query the middleware for subscribers, so it always fills the message.
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(1.5));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(controller_->limited_velocity_message_.twist.linear.x, 0.1);
 }
 
 TEST_F(SteeringControllersLibraryTest, configure_time_parameters_are_read_only)
