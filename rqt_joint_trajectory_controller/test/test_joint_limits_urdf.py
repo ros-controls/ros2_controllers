@@ -94,7 +94,7 @@ class _TestLogger:
     def info(self, msg):
         self.info_messages.append(msg)
 
-    def warning(self, msg):
+    def warning(self, msg, **kwargs):
         self.warning_messages.append(msg)
 
 
@@ -461,26 +461,6 @@ def test_missing_velocity_raises():
 # A minimal fake node/message is used, so no real rclpy node, context, or
 # executor is involved.
 # ---------------------------------------------------------------------------
-
-
-class _TestLogger:
-    def __init__(self):
-        self.info_messages = []
-        self.warning_messages = []
-
-    def info(self, msg):
-        self.info_messages.append(msg)
-
-    def warning(self, msg, **kwargs):
-        self.warning_messages.append(msg)
-
-
-class _TestNode:
-    def __init__(self, logger):
-        self._logger = logger
-
-    def get_logger(self):
-        return self._logger
 
 
 class _FakeMsg:
