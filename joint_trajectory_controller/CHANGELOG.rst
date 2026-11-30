@@ -2,6 +2,11 @@
 Changelog for package joint_trajectory_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* [JTC] Anchor the cancel stop to the last command, and guard the hold against non-finite state (`#2587 <https://github.com/ros-controls/ros2_controllers/issues/2587>`_)
+* Contributors: Marq Rasmussen
+
 6.10.1 (2026-11-04)
 -------------------
 * Fix memory access crashes in joint trajectory controller (`#2705 <https://github.com/ros-controls/ros2_controllers/issues/2705>`_)

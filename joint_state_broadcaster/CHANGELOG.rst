@@ -2,6 +2,11 @@
 Changelog for package joint_state_broadcaster
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Optimize joint state broadcaster execution time (`#2159 <https://github.com/ros-controls/ros2_controllers/issues/2159>`_)
+* Contributors: Sai Kishor Kothakota
+
 6.10.1 (2026-11-04)
 -------------------
 * fix: Add missing includes (`#2706 <https://github.com/ros-controls/ros2_controllers/issues/2706>`_)

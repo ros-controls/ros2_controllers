@@ -2,6 +2,11 @@
 Changelog for package force_torque_sensor_broadcaster
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Validate force-torque filters and make frame_id read-only (`#2683 <https://github.com/ros-controls/ros2_controllers/issues/2683>`_)
+* Contributors: Yuhx141
+
 6.10.1 (2026-11-04)
 -------------------
 
