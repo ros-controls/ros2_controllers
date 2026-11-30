@@ -22,7 +22,7 @@ on:
       - '.github/workflows/humble-source-build.yml'
   schedule:
     # Run every day to detect flakiness and broken dependencies
-    - cron: '03 3 * * MON-FRI'
+    - cron: '33 3 * * MON-FRI'
 
 jobs:
   source:
