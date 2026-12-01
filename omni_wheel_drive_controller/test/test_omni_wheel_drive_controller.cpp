@@ -17,6 +17,7 @@
 
 #include <mutex>
 #include <shared_mutex>
+#include <thread>
 
 #include "controller_interface/controller_interface_base.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
@@ -487,6 +488,32 @@ TEST_F(OmniWheelDriveControllerTest, normal_update_set_value_failure_still_updat
   EXPECT_DOUBLE_EQ(command_itfs_[0]->get_optional().value(), -15.0);
   EXPECT_DOUBLE_EQ(command_itfs_[2]->get_optional().value(), 5.0);
   EXPECT_DOUBLE_EQ(command_itfs_[3]->get_optional().value(), -15.0);
+}
+
+TEST_F(OmniWheelDriveControllerTest, deactivate_halt_retries_until_command_interface_is_free)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->export_reference_interfaces();
+  assignResourcesPosFeedback();
+  ASSERT_TRUE(activate_succeeds(controller_));
+  for (const auto & itf : command_itfs_)
+  {
+    ASSERT_TRUE(itf->set_value(1.0));
+  }
+
+  // Hold the lock of a middle wheel longer than the default number of set_value() tries takes,
+  // halting must neither give up on it nor skip the remaining wheels.
+  std::unique_lock<std::shared_mutex> lock(command_itfs_[1]->get_mutex());
+  std::thread deactivate_thread([this]() { EXPECT_TRUE(deactivate_succeeds(controller_)); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  lock.unlock();
+  deactivate_thread.join();
+
+  for (const auto & itf : command_itfs_)
+  {
+    EXPECT_EQ(0.0, itf->get_optional().value());
+  }
 }
 
 // Make sure that the controller is properly reset when deactivated
