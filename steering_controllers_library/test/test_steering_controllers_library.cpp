@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <future>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -426,6 +427,38 @@ TEST_F(SteeringControllersLibraryTest, deactivate_halts_traction_and_keeps_steer
   EXPECT_EQ(
     command_itfs_[CMD_STEER_LEFT_WHEEL]->get_optional().value(),
     joint_command_values_[CMD_STEER_LEFT_WHEEL]);
+}
+
+TEST_F(SteeringControllersLibraryTest, no_reference_halt_in_update_does_not_block)
+{
+  SetUpController();
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  // Without a valid reference, update() halts the traction joints. It runs in the realtime loop and
+  // retries in the next cycle anyway, so a locked interface must not block it.
+  std::unique_lock<std::shared_mutex> lock(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_mutex());
+  auto update_result = std::async(
+    std::launch::async,
+    [this]()
+    {
+      return controller_->update(
+        controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01));
+    });
+  const bool returned =
+    update_result.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+  lock.unlock();
+  EXPECT_TRUE(returned) << "update() blocked on a locked command interface";
+  ASSERT_EQ(update_result.get(), controller_interface::return_type::OK);
+
+  EXPECT_EQ(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
+
+  // the next cycle halts the joint whose interface was locked
+  ASSERT_EQ(
+    controller_->update(controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
 }
 
 TEST_F(

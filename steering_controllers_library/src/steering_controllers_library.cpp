@@ -651,9 +651,10 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   }
   else
   {
+    // Default tries only: blocking the realtime loop is worse than retrying in the next cycle.
     for (size_t i = 0; i < params_.traction_joints_names.size(); i++)
     {
-      if (!command_interfaces_[i].set_value(0.0, std::numeric_limits<unsigned int>::max()))
+      if (!command_interfaces_[i].set_value(0.0))
       {
         RCLCPP_WARN(logger, "Unable to set command interface to value 0.0");
       }
