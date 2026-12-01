@@ -676,15 +676,12 @@ controller_interface::return_type MecanumDriveController::update_and_write_comma
     previous_two_commands_ = std::queue<std::array<double, 3>>(
       std::deque<std::array<double, 3>>{{{0.0, 0.0, 0.0}}, {{0.0, 0.0, 0.0}}});
 
+    // Default tries only: blocking the realtime loop is worse than retrying in the next cycle.
     bool set_command_error = false;
-    set_command_error |=
-      !command_interfaces_[FRONT_LEFT].set_value(0.0, std::numeric_limits<unsigned int>::max());
-    set_command_error |=
-      !command_interfaces_[FRONT_RIGHT].set_value(0.0, std::numeric_limits<unsigned int>::max());
-    set_command_error |=
-      !command_interfaces_[REAR_RIGHT].set_value(0.0, std::numeric_limits<unsigned int>::max());
-    set_command_error |=
-      !command_interfaces_[REAR_LEFT].set_value(0.0, std::numeric_limits<unsigned int>::max());
+    set_command_error |= !command_interfaces_[FRONT_LEFT].set_value(0.0);
+    set_command_error |= !command_interfaces_[FRONT_RIGHT].set_value(0.0);
+    set_command_error |= !command_interfaces_[REAR_RIGHT].set_value(0.0);
+    set_command_error |= !command_interfaces_[REAR_LEFT].set_value(0.0);
     RCLCPP_ERROR_EXPRESSION(
       get_node()->get_logger(), set_command_error,
       "Setting values to command interfaces has failed! "

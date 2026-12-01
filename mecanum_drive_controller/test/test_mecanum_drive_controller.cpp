@@ -18,6 +18,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <future>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -412,6 +413,41 @@ TEST_F(
   ASSERT_EQ(msg.reference_velocity.linear.x, 1.5);
   ASSERT_EQ(msg.back_left_wheel_velocity, 0.1);
   ASSERT_EQ(msg.back_right_wheel_velocity, 0.1);
+}
+
+TEST_F(MecanumDriveControllerTest, when_no_reference_expect_halt_in_update_does_not_block)
+{
+  SetUpController();
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  // Without a valid reference, update() halts the wheels. It runs in the realtime loop and retries
+  // in the next cycle anyway, so a locked interface must not block it.
+  auto & locked_itf = command_itfs_[controller_->get_front_right_wheel_index()];
+  std::unique_lock<std::shared_mutex> lock(locked_itf->get_mutex());
+  auto update_result = std::async(
+    std::launch::async,
+    [this]()
+    {
+      return controller_->update(
+        controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01));
+    });
+  const bool returned =
+    update_result.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+  lock.unlock();
+  EXPECT_TRUE(returned) << "update() blocked on a locked command interface";
+  ASSERT_EQ(update_result.get(), controller_interface::return_type::OK);
+
+  EXPECT_EQ(command_itfs_[controller_->get_front_left_wheel_index()]->get_optional().value(), 0.0);
+  EXPECT_EQ(command_itfs_[controller_->get_rear_right_wheel_index()]->get_optional().value(), 0.0);
+  EXPECT_EQ(command_itfs_[controller_->get_rear_left_wheel_index()]->get_optional().value(), 0.0);
+
+  // the next cycle halts the wheel whose interface was locked
+  ASSERT_EQ(
+    controller_->update(controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(locked_itf->get_optional().value(), 0.0);
 }
 
 TEST_F(
