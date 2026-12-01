@@ -21,6 +21,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 
 #include "rclcpp/logging.hpp"
 
@@ -247,37 +248,37 @@ ForceTorqueSensorBroadcaster::on_export_state_interfaces_list()
   if (!force_names[0].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, force_names[0]);
-    si->set_value(wrench_raw_.wrench.force.x);
+    std::ignore = si->set_value(wrench_raw_.wrench.force.x);
     exported_state_interfaces.push_back(si);
   }
   if (!force_names[1].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, force_names[1]);
-    si->set_value(wrench_raw_.wrench.force.y);
+    std::ignore = si->set_value(wrench_raw_.wrench.force.y);
     exported_state_interfaces.push_back(si);
   }
   if (!force_names[2].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, force_names[2]);
-    si->set_value(wrench_raw_.wrench.force.z);
+    std::ignore = si->set_value(wrench_raw_.wrench.force.z);
     exported_state_interfaces.push_back(si);
   }
   if (!torque_names[0].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, torque_names[0]);
-    si->set_value(wrench_raw_.wrench.torque.x);
+    std::ignore = si->set_value(wrench_raw_.wrench.torque.x);
     exported_state_interfaces.push_back(si);
   }
   if (!torque_names[1].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, torque_names[1]);
-    si->set_value(wrench_raw_.wrench.torque.y);
+    std::ignore = si->set_value(wrench_raw_.wrench.torque.y);
     exported_state_interfaces.push_back(si);
   }
   if (!torque_names[2].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, torque_names[2]);
-    si->set_value(wrench_raw_.wrench.torque.z);
+    std::ignore = si->set_value(wrench_raw_.wrench.torque.z);
     exported_state_interfaces.push_back(si);
   }
   return exported_state_interfaces;
