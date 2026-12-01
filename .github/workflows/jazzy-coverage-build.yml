@@ -10,6 +10,7 @@ on:
       - '**.cpp'
       - '.github/workflows/jazzy-coverage-build.yml'
       - '**.yaml'
+      - '!.pre-commit-config.yaml'
       - '**/package.xml'
       - '**/CMakeLists.txt'
       - 'codecov.yml'
