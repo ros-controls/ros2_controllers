@@ -470,9 +470,15 @@ TEST_F(
     std::unique_lock<std::shared_mutex> failing_interface_lock(
       command_itfs_[controller_->get_front_right_wheel_index()]->get_mutex());
 
-    ASSERT_EQ(
-      controller_->update(controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01)),
-      controller_interface::return_type::OK);
+    // update() runs on another thread: try-locking a mutex the calling thread owns is undefined
+    auto update_result = std::async(
+      std::launch::async,
+      [this]()
+      {
+        return controller_->update(
+          controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01));
+      });
+    ASSERT_EQ(update_result.get(), controller_interface::return_type::OK);
   }
 
   EXPECT_EQ(command_itfs_[controller_->get_front_left_wheel_index()]->get_optional().value(), 3.0);

@@ -15,6 +15,7 @@
 #include "test_omni_wheel_drive_controller.hpp"
 #include <gtest/gtest.h>
 
+#include <future>
 #include <mutex>
 #include <shared_mutex>
 #include <thread>
@@ -476,9 +477,15 @@ TEST_F(OmniWheelDriveControllerTest, normal_update_set_value_failure_still_updat
 
   {
     std::unique_lock<std::shared_mutex> failing_interface_lock(command_itfs_[1]->get_mutex());
-    ASSERT_EQ(
-      controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
-      controller_interface::return_type::OK);
+    // update() runs on another thread: try-locking a mutex the calling thread owns is undefined
+    auto update_result = std::async(
+      std::launch::async,
+      [this]()
+      {
+        return controller_->update(
+          rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01));
+      });
+    ASSERT_EQ(update_result.get(), controller_interface::return_type::OK);
   }
 
   // Wheel 1 stays unchanged because its write attempt failed.
