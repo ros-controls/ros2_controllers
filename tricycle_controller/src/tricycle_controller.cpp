@@ -464,14 +464,12 @@ bool TricycleController::reset()
 
 void TricycleController::halt()
 {
-  bool set_command_error = false;
-  set_command_error |= !traction_joint_[0].velocity_command.get().set_value(
-    0.0, std::numeric_limits<unsigned int>::max());
-  set_command_error |= !steering_joint_[0].position_command.get().set_value(
-    0.0, std::numeric_limits<unsigned int>::max());
-  RCLCPP_WARN_EXPRESSION(
-    get_node()->get_logger(), set_command_error,
-    "Unable to set halt commands for one or more joints.");
+  // Steering keeps its last position command: 0.0 would turn the wheel while still moving.
+  if (!traction_joint_[0].velocity_command.get().set_value(
+        0.0, std::numeric_limits<unsigned int>::max()))
+  {
+    RCLCPP_WARN(get_node()->get_logger(), "Unable to set halt command for the traction joint.");
+  }
 }
 
 CallbackReturn TricycleController::get_traction(

@@ -81,6 +81,7 @@ New package to broadcast ``sensor_msgs/msg/MagneticField`` from state interfaces
 tricycle_controller
 *****************************
 * Deprecated in favor of the new tricycle_steering_controller. (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
+* On deactivation, the steering command keeps its last value instead of being set to ``0.0``. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 
 tricycle_steering_controller
 *****************************
