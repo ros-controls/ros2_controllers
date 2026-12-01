@@ -9,6 +9,7 @@ on:
       - '**.h'
       - '**.cpp'
       - '**.yaml'
+      - '!.pre-commit-config.yaml'
       - '.github/workflows/jazzy-abi-compatibility.yml'
       - '**/package.xml'
       - '**/CMakeLists.txt'
