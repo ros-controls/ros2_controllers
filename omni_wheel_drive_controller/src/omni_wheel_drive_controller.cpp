@@ -17,6 +17,7 @@
 #include "omni_wheel_drive_controller/omni_wheel_drive_controller.hpp"
 
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
