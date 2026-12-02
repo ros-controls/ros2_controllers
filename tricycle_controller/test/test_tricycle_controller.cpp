@@ -18,8 +18,11 @@
 
 #include <gmock/gmock.h>
 
+#include <chrono>
 #include <cmath>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -280,6 +283,30 @@ TEST_F(TestTricycleController, activate_succeeds_with_resources_assigned)
   ASSERT_EQ(controller_->on_activate(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
 }
 
+TEST_F(TestTricycleController, deactivate_halts_traction_and_keeps_steering_command)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+  ASSERT_EQ(controller_->on_configure(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
+  assignResources();
+  ASSERT_EQ(controller_->on_activate(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
+  ASSERT_TRUE(traction_joint_vel_cmd_->set_value(1.0));
+  ASSERT_TRUE(steering_joint_pos_cmd_->set_value(0.5));
+
+  // Hold the lock longer than the default number of set_value() tries takes,
+  // halting must not give up and leave the wheel moving.
+  std::unique_lock<std::shared_mutex> lock(traction_joint_vel_cmd_->get_mutex());
+  std::thread deactivate_thread(
+    [this]()
+    { EXPECT_EQ(controller_->on_deactivate(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  lock.unlock();
+  deactivate_thread.join();
+
+  EXPECT_EQ(0.0, traction_joint_vel_cmd_->get_optional().value());
+  // Commanding 0.0 would turn the wheel while the robot may still be moving.
+  EXPECT_EQ(0.5, steering_joint_pos_cmd_->get_optional().value());
+}
+
 TEST_F(TestTricycleController, reactivate_with_reassigned_interfaces)
 {
   ASSERT_EQ(
@@ -387,19 +414,21 @@ TEST_F(TestTricycleController, cleanup)
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
     controller_interface::return_type::OK);
+  const double steering_command = steering_joint_pos_cmd_->get_optional().value();
+  ASSERT_NE(0.0, steering_command);
 
   state = controller_->get_node()->deactivate();
   ASSERT_EQ(State::PRIMARY_STATE_INACTIVE, state.id());
 
-  // should be stopped
-  EXPECT_EQ(0.0, steering_joint_pos_cmd_->get_optional().value());
+  // should be stopped, keeping the steering angle
+  EXPECT_EQ(steering_command, steering_joint_pos_cmd_->get_optional().value());
   EXPECT_EQ(0.0, traction_joint_vel_cmd_->get_optional().value());
 
   state = controller_->get_node()->cleanup();
   ASSERT_EQ(State::PRIMARY_STATE_UNCONFIGURED, state.id());
 
-  // should be stopped
-  EXPECT_EQ(0.0, steering_joint_pos_cmd_->get_optional().value());
+  // should be stopped, keeping the steering angle
+  EXPECT_EQ(steering_command, steering_joint_pos_cmd_->get_optional().value());
   EXPECT_EQ(0.0, traction_joint_vel_cmd_->get_optional().value());
 
   executor.cancel();
