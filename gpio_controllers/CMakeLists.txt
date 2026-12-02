@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.8)
 project(gpio_controllers)
 
+# Not all symbols are marked for export, so without this MSVC fails to link against them
+# (same as export_windows_symbols() of ros2_control_cmake in later distros)
+set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+
 # Default to C++14
 if(NOT CMAKE_CXX_STANDARD)
   set(CMAKE_CXX_STANDARD 14)

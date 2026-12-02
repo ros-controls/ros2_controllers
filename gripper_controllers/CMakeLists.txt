@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 project(gripper_controllers LANGUAGES CXX)
 
+# Not all symbols are marked for export, so without this MSVC fails to link against them
+# (same as export_windows_symbols() of ros2_control_cmake in later distros)
+set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+
 if(APPLE OR WIN32)
   message(WARNING "gripper controllers are not available on OSX or Windows")
   return()
