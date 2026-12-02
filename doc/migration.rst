@@ -8,7 +8,7 @@ joint_state_broadcaster
 *****************************
 * Removed interfaces with other data types than double for publishing to ``dynamic_joint_states``. (`#2115 <https://github.com/ros-controls/ros2_controllers/pull/2115>`_).
   Use a custom controller for publishing non-double interfaces.
-* Parameter ``publish_dynamic_joint_states`` is now deprecated (default changed to ``false``). (`#2107 <https://github.com/ros-controls/ros2_controllers/pull/2107>`_)
+* Parameter ``publish_dynamic_joint_states`` is removed. (`#2107 <https://github.com/ros-controls/ros2_controllers/pull/2107>`_, `#2187 <https://github.com/ros-controls/ros2_controllers/pull/2187>`_)
   For publishing non-standard interfaces, consider using alternatives:
 
   * :ref:`state_interfaces_broadcaster <state_interfaces_broadcaster_userdoc>` for broadcasting arbitrary state interfaces
@@ -27,6 +27,9 @@ joint_trajectory_controller
   Configurations that relied on the old default or on ``goal_time: 0.0`` for an infinite timeout must set ``constraints.goal_time`` to a negative value (e.g. ``-1.0``) explicitly.
   Note that ``cmd_timeout`` only activates when ``cmd_timeout > constraints.goal_time``; with the new default timeout feature setups relying on ``cmd_timeout`` (e.g. to hold position at the end of the trajectory) must set ``constraints.goal_time`` accordingly.
   The ``action_execution_timeout`` parameter is removed.
+* With a position command interface, cancelling a goal now holds, or decelerates to, the last commanded position instead of the last measured one.
+  Anchoring to the measured position stepped the command backward by the following error in a single control period, which reads downstream as a large, unintended deceleration.
+* The deceleration ramp on cancel now ignores speed scaling: it starts from the joints' actual velocity and decelerates at ``max_deceleration_on_cancel`` in wall-clock time.
 
 position_controllers
 *****************************
@@ -50,3 +53,36 @@ omni_wheel_drive_controller
 *****************************
 * Instead of using ``tf_frame_prefix_enable:=false``, set an empty ``tf_frame_prefix:=""`` parameter instead. (`#2073 <https://github.com/ros-controls/ros2_controllers/pull/2073>`_).
 * For using node namespace as tf prefix: Set ``tf_frame_prefix:="~"``, where the ("~") character is substituted with node namespace. (`#2073 <https://github.com/ros-controls/ros2_controllers/pull/2073>`_).
+
+tricycle_steering_controller
+*****************************
+* Use tricycle_steering_controller instead of tricycle_controller for single-drive tricycle steering (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
+  Necessary changes can be found `here <https://github.com/ros-controls/gz_ros2_control/pull/865/changes>`_ and are summarized in the following:
+
+  * ROS parameters
+
+  .. code:: yaml
+
+    # parameters to be changed from tricycle_controller
+    traction_joint_name: traction_joint
+    steering_joint_name: steering_joint
+    wheel_radius: 0.3
+    cmd_vel_timeout: 500
+
+    # to tricycle_steering_controller
+    traction_joints_names: ["traction_joint"]
+    steering_joints_names: ["steering_joint"]
+    traction_wheels_radius: 0.3
+    reference_timeout: 0.5 # In seconds.
+    reduce_wheel_speed_until_steering_reached: true # is default false
+
+    # remove parameters
+    odom_only_twist: false
+    publish_ackermann_command: true
+
+  * ROS command topic changed from ``/tricycle_controller/cmd_vel`` to ``/tricycle_controller/reference``.
+  * Limiters: While tricycle_controller had limiters of the command interfaces does tricycle_steering_controller instead have limiters for the reference velocity. Update the URDF to enforce command limits from the ressource_manager, and add ``limits.angular.z`` and ``limits.linear.x`` if necessary.
+
+tricycle_controller
+*****************************
+See tricycle_steering_controller above.

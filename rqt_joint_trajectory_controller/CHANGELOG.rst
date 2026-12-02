@@ -2,6 +2,24 @@
 Changelog for package rqt_joint_trajectory_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.11.0 (2026-11-30)
+-------------------
+* rqt-jtc: reuse is_shutdown_context_error when publishing commands (`#2740 <https://github.com/ros-controls/ros2_controllers/issues/2740>`_)
+* rqt-jtc: remove unused utils (`#2739 <https://github.com/ros-controls/ros2_controllers/issues/2739>`_)
+* rqt-jtc: read the joint limits of all joints, including incomplete ones (`#2738 <https://github.com/ros-controls/ros2_controllers/issues/2738>`_)
+* rqt-jtc: log which joint widget could not be created and why (`#2737 <https://github.com/ros-controls/ros2_controllers/issues/2737>`_)
+* rqt-jtc: do not send commands before the first controller state (`#2736 <https://github.com/ros-controls/ros2_controllers/issues/2736>`_)
+* rqt-jtc: make the controller list requests non-blocking (`#2731 <https://github.com/ros-controls/ros2_controllers/issues/2731>`_)
+* Contributors: Christoph Fröhlich
+
+6.10.1 (2026-11-04)
+-------------------
+* rqt-jtc: reuse shared rqt node (`#2558 <https://github.com/ros-controls/ros2_controllers/issues/2558>`_)
+* Contributors: Dennis Lanov
+
+6.10.0 (2026-10-05)
+-------------------
+
 6.9.0 (2026-08-12)
 ------------------
 * Fix another shutdown race with rqt_jtc (`#2467 <https://github.com/ros-controls/ros2_controllers/issues/2467>`_)
