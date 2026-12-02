@@ -3891,35 +3891,27 @@ public:
   }
 };
 
-TEST_F(TrajectoryControllerChainedTest, exports_position_references_for_position_commands)
+TEST_F(TrajectoryControllerChainedTest, exports_position_velocity_acceleration_references)
 {
   command_interface_types_ = {"position"};
-  rclcpp::executors::SingleThreadedExecutor executor;
-  ExpectReferenceTypes(executor, {"position"});
-}
-
-TEST_F(TrajectoryControllerChainedTest, exports_references_of_the_command_interface_types)
-{
-  command_interface_types_ = {"position", "velocity", "acceleration"};
-  state_interface_types_ = {"position", "velocity", "acceleration"};
   rclcpp::executors::SingleThreadedExecutor executor;
   ExpectReferenceTypes(executor, {"position", "velocity", "acceleration"});
 }
 
-TEST_F(TrajectoryControllerChainedTest, exports_position_and_effort_references)
+TEST_F(TrajectoryControllerChainedTest, exports_effort_references_with_position_and_effort)
 {
   command_interface_types_ = {"position", "effort"};
   state_interface_types_ = {"position", "velocity"};
   rclcpp::executors::SingleThreadedExecutor executor;
-  ExpectReferenceTypes(executor, {"position", "effort"});
+  ExpectReferenceTypes(executor, {"position", "velocity", "acceleration", "effort"});
 }
 
-TEST_F(TrajectoryControllerChainedTest, exports_position_velocity_effort_references_for_pid_adapter)
+TEST_F(TrajectoryControllerChainedTest, exports_effort_references_for_pid_adapter)
 {
   command_interface_types_ = {"effort"};
   state_interface_types_ = {"position", "velocity"};
   rclcpp::executors::SingleThreadedExecutor executor;
-  ExpectReferenceTypes(executor, {"position", "velocity", "effort"});
+  ExpectReferenceTypes(executor, {"position", "velocity", "acceleration", "effort"});
 }
 
 TEST_F(TrajectoryControllerChainedTest, holds_position_until_first_reference)

@@ -1042,10 +1042,9 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
 
   closed_loop_pid_command_.resize(dof_, 0.0);
 
-  // Reference interfaces for chained mode: the types that the command interfaces use.
-  const std::vector<bool> use_reference_type = {
-    true, has_velocity_command_interface_ || use_closed_loop_pid_adapter_,
-    has_acceleration_command_interface_, has_effort_command_interface_};
+  // Reference interfaces for chained mode: position, velocity and acceleration always, effort
+  // only with effort command interfaces.
+  const std::vector<bool> use_reference_type = {true, true, true, has_effort_command_interface_};
   reference_interface_types_.clear();
   reference_type_offsets_.assign(allowed_interface_types_.size(), -1);
   for (size_t index = 0; index < allowed_interface_types_.size(); ++index)

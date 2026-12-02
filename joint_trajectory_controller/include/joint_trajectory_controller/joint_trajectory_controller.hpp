@@ -92,7 +92,7 @@ public:
 protected:
   /**
    * @brief Export the reference interfaces '<controller name>/<joint>/<type>' of all joints for
-   * the types that the command interfaces use (see reference_interface_types_).
+   * the types in reference_interface_types_.
    *
    * In chained mode, a preceding controller (for example a JTC for several robots) writes the
    * desired state of each control cycle to these interfaces.
@@ -118,9 +118,8 @@ protected:
   trajectory_msgs::msg::JointTrajectoryPoint chained_desired_;
 
   /**
-   * Types of the reference interfaces, in the order of export. Set in on_configure() from the
-   * command interfaces: position always, velocity with velocity command interfaces or the PID
-   * adapter, acceleration and effort with the command interfaces of the same type.
+   * Types of the reference interfaces, in the order of export. Set in on_configure(): position,
+   * velocity and acceleration always, effort only with effort command interfaces.
    */
   std::vector<std::string> reference_interface_types_;
   /// Index of the first reference of each type of allowed_interface_types_ in

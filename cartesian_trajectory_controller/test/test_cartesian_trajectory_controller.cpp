@@ -889,8 +889,8 @@ TEST_F(CartesianTrajectoryControllerTest, chained_mode_ignores_cartesian_referen
   ASSERT_TRUE(configure_succeeds(controller_));
   ASSERT_TRUE(controller_->is_chainable());
   const auto references = controller_->export_reference_interfaces();
-  // Position command interfaces: only position references.
-  ASSERT_EQ(references.size(), JOINTS.size());
+  // Position, velocity and acceleration references, no effort.
+  ASSERT_EQ(references.size(), 3 * JOINTS.size());
   ASSERT_TRUE(controller_->set_chained_mode(true));
   assign_interfaces();
   ASSERT_TRUE(activate_succeeds(controller_));
