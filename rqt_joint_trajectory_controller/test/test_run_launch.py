@@ -14,7 +14,6 @@
 
 import time
 import signal
-import sys
 import unittest
 
 import launch
@@ -64,13 +63,10 @@ class TestShutdown(unittest.TestCase):
 
     def test_exit_codes(self, proc_info):
         """Check if the process exited normally."""
-        allowable_exit_codes = [0]
-
-        # On Python 3.14+, rqt_gui_py can intermittently abort during SIGINT teardown
-        # when rclpy reports an invalid context from the spinner thread.
-        # TODO(anyone): remove when https://github.com/ros-visualization/rqt/issues/357 is resolved
-        if sys.version_info >= (3, 14):
-            allowable_exit_codes.append(-signal.SIGABRT)
+        # rqt_gui_py can intermittently abort during SIGINT teardown when rclpy reports an
+        # invalid context from the spinner thread (seen on Python 3.12, 3.13 and 3.14).
+        # TODO(anyone): remove SIGABRT when https://github.com/ros-visualization/rqt/issues/357 is resolved
+        allowable_exit_codes = [0, -signal.SIGABRT]
 
         launch_testing.asserts.assertExitCodes(
             proc_info, allowable_exit_codes=allowable_exit_codes
