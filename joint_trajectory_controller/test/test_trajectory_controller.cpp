@@ -3852,7 +3852,7 @@ public:
     return references;
   }
 
-  /// Set the references of one type (0: position, 1: velocity, 2: acceleration).
+  /// Set the references of one type (0: position, 1: velocity, 2: acceleration, 3: effort).
   void SetReferences(
     const std::vector<hardware_interface::CommandInterface::SharedPtr> & references,
     size_t type_index, const std::vector<double> & values)
@@ -3864,15 +3864,15 @@ public:
   }
 };
 
-TEST_F(TrajectoryControllerChainedTest, exports_position_velocity_acceleration_references)
+TEST_F(TrajectoryControllerChainedTest, exports_position_velocity_acceleration_effort_references)
 {
   rclcpp::executors::SingleThreadedExecutor executor;
   SetUpTrajectoryController(executor);
   ASSERT_TRUE(configure_succeeds(traj_controller_));
 
   const auto references = traj_controller_->export_reference_interfaces();
-  ASSERT_EQ(references.size(), 3 * joint_names_.size());
-  const std::vector<std::string> types = {"position", "velocity", "acceleration"};
+  ASSERT_EQ(references.size(), 4 * joint_names_.size());
+  const std::vector<std::string> types = {"position", "velocity", "acceleration", "effort"};
   for (size_t type = 0; type < types.size(); ++type)
   {
     for (size_t i = 0; i < joint_names_.size(); ++i)
@@ -4044,5 +4044,43 @@ TEST_F(TrajectoryControllerChainedTest, pid_adapter_writes_velocity_commands_in_
   for (size_t i = 0; i < joint_names_.size(); ++i)
   {
     EXPECT_NEAR(0.3 + k_p * 0.1, vel_cmd_interfaces_[i]->get_optional().value(), 1e-6);
+  }
+}
+
+TEST_F(TrajectoryControllerChainedTest, writes_effort_references_to_commands)
+{
+  command_interface_types_ = {"position", "effort"};
+  state_interface_types_ = {"position", "velocity"};
+  rclcpp::executors::SingleThreadedExecutor executor;
+  const auto references = SetUpChainedController(executor);
+
+  SetReferences(references, 0, {1.1, 2.2, 3.3});
+  SetReferences(references, 3, {0.5, 1.5, 2.5});
+  traj_controller_->update(rclcpp::Time(0, 0, RCL_STEADY_TIME), rclcpp::Duration(0, 10000000));
+  EXPECT_NEAR(2.2, pos_cmd_interfaces_[1]->get_optional().value(), EPS);
+  EXPECT_NEAR(1.5, eff_cmd_interfaces_[1]->get_optional().value(), EPS);
+
+  // A missing effort reference is zero.
+  SetReferences(references, 3, std::vector<double>(3, std::numeric_limits<double>::quiet_NaN()));
+  traj_controller_->update(
+    rclcpp::Time(0, 10000000, RCL_STEADY_TIME), rclcpp::Duration(0, 10000000));
+  EXPECT_NEAR(0.0, eff_cmd_interfaces_[1]->get_optional().value(), EPS);
+}
+
+TEST_F(TrajectoryControllerChainedTest, pid_adapter_adds_effort_reference_as_feed_forward)
+{
+  command_interface_types_ = {"effort"};
+  state_interface_types_ = {"position", "velocity"};
+  rclcpp::executors::SingleThreadedExecutor executor;
+  const auto references = SetUpChainedController(executor);
+
+  // No position and velocity error: the effort command is the effort reference only.
+  SetReferences(references, 0, INITIAL_POS_JOINTS);
+  SetReferences(references, 1, {0.0, 0.0, 0.0});
+  SetReferences(references, 3, {0.5, 1.5, 2.5});
+  traj_controller_->update(rclcpp::Time(0, 0, RCL_STEADY_TIME), rclcpp::Duration(0, 10000000));
+  for (size_t i = 0; i < joint_names_.size(); ++i)
+  {
+    EXPECT_NEAR(0.5 + static_cast<double>(i), eff_cmd_interfaces_[i]->get_optional().value(), 1e-6);
   }
 }

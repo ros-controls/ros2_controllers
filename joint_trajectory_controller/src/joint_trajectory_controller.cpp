@@ -643,7 +643,7 @@ void JointTrajectoryController::update_commands_in_chained_mode(
   read_state_from_state_interfaces(state_current_);
 
   // Desired state from the reference interfaces, ordered as [positions, velocities,
-  // accelerations] of all joints (see on_export_reference_interfaces_list()).
+  // accelerations, efforts] of all joints (see on_export_reference_interfaces_list()).
   // If the writer holds the lock of a reference, keep the value of the last cycle.
   auto read_reference = [&](size_t type_index, size_t joint_index, double & value)
   {
@@ -675,6 +675,11 @@ void JointTrajectoryController::update_commands_in_chained_mode(
     {
       chained_desired_.accelerations[index] = 0.0;
     }
+    read_reference(3, index, chained_desired_.effort[index]);
+    if (std::isnan(chained_desired_.effort[index]))
+    {
+      chained_desired_.effort[index] = 0.0;
+    }
     compute_error_for_joint(state_error_, index, state_current_, chained_desired_);
   }
   chained_desired_.time_from_start.sec = 0;
@@ -685,8 +690,10 @@ void JointTrajectoryController::update_commands_in_chained_mode(
     for (size_t i = 0; i < num_cmd_joints_; ++i)
     {
       const size_t index_cmd_joint = map_cmd_to_joints_[i];
+      // If effort interface only, add desired effort as feed forward
       closed_loop_pid_command_[index_cmd_joint] =
         (chained_desired_.velocities[index_cmd_joint] * ff_velocity_scale_[i]) +
+        (has_effort_command_interface_ ? chained_desired_.effort[index_cmd_joint] : 0.0) +
         pids_[i]->compute_command(
           state_error_.positions[index_cmd_joint], state_error_.velocities[index_cmd_joint],
           period);
@@ -709,7 +716,9 @@ void JointTrajectoryController::update_commands_in_chained_mode(
   }
   if (has_effort_command_interface_)
   {
-    assign_interface_from_point(joint_command_interface_[3], closed_loop_pid_command_);
+    assign_interface_from_point(
+      joint_command_interface_[3],
+      use_closed_loop_pid_adapter_ ? closed_loop_pid_command_ : chained_desired_.effort);
   }
 
   // Copy only the fields that last_commanded_state_ has: no memory allocation.
@@ -1211,7 +1220,7 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
   chained_desired_.positions.assign(dof_, std::numeric_limits<double>::quiet_NaN());
   chained_desired_.velocities.assign(dof_, std::numeric_limits<double>::quiet_NaN());
   chained_desired_.accelerations.assign(dof_, std::numeric_limits<double>::quiet_NaN());
-  chained_desired_.effort.assign(dof_, 0.0);
+  chained_desired_.effort.assign(dof_, std::numeric_limits<double>::quiet_NaN());
   resize_joint_trajectory_point(state_error_, dof_);
   resize_joint_trajectory_point(
     last_commanded_state_, dof_, std::numeric_limits<double>::quiet_NaN());
@@ -1372,6 +1381,9 @@ controller_interface::CallbackReturn JointTrajectoryController::on_activate(
     std::numeric_limits<double>::quiet_NaN());
   std::fill(
     chained_desired_.accelerations.begin(), chained_desired_.accelerations.end(),
+    std::numeric_limits<double>::quiet_NaN());
+  std::fill(
+    chained_desired_.effort.begin(), chained_desired_.effort.end(),
     std::numeric_limits<double>::quiet_NaN());
 
   subscriber_is_active_ = true;

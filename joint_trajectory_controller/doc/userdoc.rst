@@ -178,8 +178,9 @@ References
 ,,,,,,,,,,,,,,,,,,
 
 The controller is chainable. It exports the reference interfaces
-``<controller_name>/<joint>/position``, ``<controller_name>/<joint>/velocity`` and
-``<controller_name>/<joint>/acceleration`` for all ``joints``.
+``<controller_name>/<joint>/position``, ``<controller_name>/<joint>/velocity``,
+``<controller_name>/<joint>/acceleration`` and ``<controller_name>/<joint>/effort`` for all
+``joints``.
 
 A preceding controller claims these interfaces and puts the controller into chained mode.
 For example, a joint trajectory controller for several robots sets its ``command_joints`` to
@@ -191,12 +192,12 @@ In chained mode, the controller:
 
 * uses the references as the desired state of the cycle and writes the commands from them,
   with the PID adapter if it is configured. It does not interpolate.
-* keeps the last command if a position reference is not set (NaN). Velocity and acceleration
-  references that are not set are zero.
+* keeps the last command if a position reference is not set (NaN). Velocity, acceleration and
+  effort references that are not set are zero.
+* uses the effort reference like the effort of a trajectory point: as feed-forward of the PID
+  adapter with effort command interfaces, otherwise as effort command.
 * keeps the value of the last cycle for a reference that the preceding controller is writing
   at the same time (locked).
-* exports no effort reference. A controller with only effort command interfaces (PID adapter)
-  gets no effort feed-forward in chained mode.
 * rejects action goals and ignores the trajectory topic. The preceding controller checks the
   tolerances and reports the result of the action.
 * publishes ``~/controller_state`` with the references as ``reference``.

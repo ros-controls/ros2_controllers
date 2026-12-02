@@ -151,8 +151,8 @@ References
 
 The controller is chainable like the
 :ref:`joint trajectory controller <joint_trajectory_controller_userdoc>`. It exports the joint
-reference interfaces ``<controller_name>/<joint>/position``, ``<controller_name>/<joint>/velocity``
-and ``<controller_name>/<joint>/acceleration``. In chained mode it writes the commands from these
+reference interfaces ``<controller_name>/<joint>/position``, ``<controller_name>/<joint>/velocity``,
+``<controller_name>/<joint>/acceleration`` and ``<controller_name>/<joint>/effort``. In chained mode it writes the commands from these
 references and ignores ``~/cartesian_reference``.
 
 States

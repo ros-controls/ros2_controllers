@@ -92,7 +92,7 @@ public:
 protected:
   /**
    * @brief Export the reference interfaces '<controller name>/<joint>/<type>' for the types
-   * 'position', 'velocity' and 'acceleration' of all joints.
+   * 'position', 'velocity', 'acceleration' and 'effort' of all joints.
    *
    * In chained mode, a preceding controller (for example a JTC for several robots) writes the
    * desired state of each control cycle to these interfaces.
@@ -108,9 +108,9 @@ protected:
   /**
    * @brief Write the commands for the desired state from the reference interfaces.
    *
-   * Missing (NaN) position references keep the last command. Missing velocity and acceleration
-   * references are zero. If the preceding controller holds the lock of a reference, the value
-   * of the last cycle stays.
+   * Missing (NaN) position references keep the last command. Missing velocity, acceleration and
+   * effort references are zero. If the preceding controller holds the lock of a reference, the
+   * value of the last cycle stays.
    */
   void update_commands_in_chained_mode(const rclcpp::Time & time, const rclcpp::Duration & period);
 
@@ -122,6 +122,7 @@ protected:
     hardware_interface::HW_IF_POSITION,
     hardware_interface::HW_IF_VELOCITY,
     hardware_interface::HW_IF_ACCELERATION,
+    hardware_interface::HW_IF_EFFORT,
   };
 
   // To reduce number of variables and to make the code shorter the interfaces are ordered in types
