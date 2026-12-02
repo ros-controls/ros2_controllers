@@ -241,52 +241,8 @@ JointTrajectoryController::state_interface_configuration() const
 }
 
 controller_interface::return_type JointTrajectoryController::update_reference_from_subscribers(
-  const rclcpp::Time & /*time*/, const rclcpp::Duration & /*period*/)
+  const rclcpp::Time & time, const rclcpp::Duration & /*period*/)
 {
-  return controller_interface::return_type::OK;
-}
-
-controller_interface::return_type JointTrajectoryController::update_and_write_commands(
-  const rclcpp::Time & time, const rclcpp::Duration & period)
-{
-  if (is_in_chained_mode())
-  {
-    update_commands_in_chained_mode(time, period);
-    return controller_interface::return_type::OK;
-  }
-
-  auto logger = this->get_node()->get_logger();
-  if (scaling_state_interface_.has_value())
-  {
-    auto scaling_state_interface_op = scaling_state_interface_->get().get_optional();
-    if (!scaling_state_interface_op.has_value())
-    {
-      RCLCPP_DEBUG(logger, "Unable to retrieve scaling state interface value");
-      return controller_interface::return_type::OK;
-    }
-    scaling_factor_ = scaling_state_interface_op.value();
-  }
-
-  if (scaling_command_interface_.has_value())
-  {
-    if (!scaling_command_interface_->get().set_value(scaling_factor_cmd_.load()))
-    {
-      RCLCPP_ERROR(logger, "Could not set speed scaling factor through command interfaces.");
-    }
-  }
-
-  // update dynamic parameters
-  if (param_listener_->try_update_params(params_))
-  {
-    default_tolerances_ = get_segment_tolerances(logger, params_);
-    // update the PID gains
-    // variable use_closed_loop_pid_adapter_ is updated in on_configure only
-    if (use_closed_loop_pid_adapter_)
-    {
-      update_pids();
-    }
-  }
-
   // don't update goal after we sampled the trajectory to avoid any race condition
   rt_active_goal_local_.reset();
   rt_active_goal_.try_get([&](const auto & goal) { rt_active_goal_local_ = goal; });
@@ -335,6 +291,49 @@ controller_interface::return_type JointTrajectoryController::update_and_write_co
     }
     // TODO(denis): Add here integration of position and velocity
     current_trajectory_->update(new_external_msg);
+  }
+  return controller_interface::return_type::OK;
+}
+
+controller_interface::return_type JointTrajectoryController::update_and_write_commands(
+  const rclcpp::Time & time, const rclcpp::Duration & period)
+{
+  auto logger = this->get_node()->get_logger();
+  if (scaling_state_interface_.has_value())
+  {
+    auto scaling_state_interface_op = scaling_state_interface_->get().get_optional();
+    if (!scaling_state_interface_op.has_value())
+    {
+      RCLCPP_DEBUG(logger, "Unable to retrieve scaling state interface value");
+      return controller_interface::return_type::OK;
+    }
+    scaling_factor_ = scaling_state_interface_op.value();
+  }
+
+  if (scaling_command_interface_.has_value())
+  {
+    if (!scaling_command_interface_->get().set_value(scaling_factor_cmd_.load()))
+    {
+      RCLCPP_ERROR(logger, "Could not set speed scaling factor through command interfaces.");
+    }
+  }
+
+  // update dynamic parameters
+  if (param_listener_->try_update_params(params_))
+  {
+    default_tolerances_ = get_segment_tolerances(logger, params_);
+    // update the PID gains
+    // variable use_closed_loop_pid_adapter_ is updated in on_configure only
+    if (use_closed_loop_pid_adapter_)
+    {
+      update_pids();
+    }
+  }
+
+  if (is_in_chained_mode())
+  {
+    update_commands_in_chained_mode(time, period);
+    return controller_interface::return_type::OK;
   }
 
   // current state update
@@ -626,6 +625,7 @@ bool JointTrajectoryController::on_set_chained_mode(bool chained_mode)
     rt_active_goal_.set([](auto & goal) { goal = RealtimeGoalHandlePtr(); });
   }
   rt_new_trajectory_msg_.set([](auto & msg) { msg.reset(); });
+  rt_active_goal_local_.reset();
   for (const auto & reference_interface : ordered_exported_reference_interfaces_)
   {
     std::ignore = reference_interface->set_value(std::numeric_limits<double>::quiet_NaN());
@@ -644,32 +644,34 @@ void JointTrajectoryController::update_commands_in_chained_mode(
 
   // Desired state from the reference interfaces, ordered as [positions, velocities,
   // accelerations] of all joints (see on_export_reference_interfaces_list()).
-  auto read_reference = [&](size_t type_index, size_t joint_index, double & value) -> bool
+  // If the writer holds the lock of a reference, keep the value of the last cycle.
+  auto read_reference = [&](size_t type_index, size_t joint_index, double & value)
   {
     const auto reference_op =
       ordered_exported_reference_interfaces_[type_index * dof_ + joint_index]
         ->get_optional<double>();
-    if (!reference_op.has_value() || std::isnan(reference_op.value()))
+    if (reference_op.has_value())
     {
-      return false;
+      value = reference_op.value();
     }
-    value = reference_op.value();
-    return true;
   };
   for (size_t index = 0; index < dof_; ++index)
   {
-    if (!read_reference(0, index, chained_desired_.positions[index]))
+    read_reference(0, index, chained_desired_.positions[index]);
+    if (std::isnan(chained_desired_.positions[index]))
     {
-      // No reference yet (or the value is locked by the writer): keep the last command.
+      // No reference yet: keep the last command.
       chained_desired_.positions[index] = std::isnan(last_commanded_state_.positions[index])
                                             ? state_current_.positions[index]
                                             : last_commanded_state_.positions[index];
     }
-    if (!read_reference(1, index, chained_desired_.velocities[index]))
+    read_reference(1, index, chained_desired_.velocities[index]);
+    if (std::isnan(chained_desired_.velocities[index]))
     {
       chained_desired_.velocities[index] = 0.0;
     }
-    if (!read_reference(2, index, chained_desired_.accelerations[index]))
+    read_reference(2, index, chained_desired_.accelerations[index]);
+    if (std::isnan(chained_desired_.accelerations[index]))
     {
       chained_desired_.accelerations[index] = 0.0;
     }
@@ -1206,9 +1208,9 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
     command_current_, dof_, std::numeric_limits<double>::quiet_NaN());
   resize_joint_trajectory_point(state_desired_, dof_);
   // All fields of the desired state in chained mode have the size of the joints.
-  chained_desired_.positions.assign(dof_, 0.0);
-  chained_desired_.velocities.assign(dof_, 0.0);
-  chained_desired_.accelerations.assign(dof_, 0.0);
+  chained_desired_.positions.assign(dof_, std::numeric_limits<double>::quiet_NaN());
+  chained_desired_.velocities.assign(dof_, std::numeric_limits<double>::quiet_NaN());
+  chained_desired_.accelerations.assign(dof_, std::numeric_limits<double>::quiet_NaN());
   chained_desired_.effort.assign(dof_, 0.0);
   resize_joint_trajectory_point(state_error_, dof_);
   resize_joint_trajectory_point(
@@ -1361,6 +1363,16 @@ controller_interface::CallbackReturn JointTrajectoryController::on_activate(
   {
     std::ignore = reference_interface->set_value(std::numeric_limits<double>::quiet_NaN());
   }
+  // Do not use a desired state of an earlier activation.
+  std::fill(
+    chained_desired_.positions.begin(), chained_desired_.positions.end(),
+    std::numeric_limits<double>::quiet_NaN());
+  std::fill(
+    chained_desired_.velocities.begin(), chained_desired_.velocities.end(),
+    std::numeric_limits<double>::quiet_NaN());
+  std::fill(
+    chained_desired_.accelerations.begin(), chained_desired_.accelerations.end(),
+    std::numeric_limits<double>::quiet_NaN());
 
   subscriber_is_active_ = true;
 

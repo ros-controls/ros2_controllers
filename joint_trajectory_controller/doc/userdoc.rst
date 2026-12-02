@@ -193,12 +193,22 @@ In chained mode, the controller:
   with the PID adapter if it is configured. It does not interpolate.
 * keeps the last command if a position reference is not set (NaN). Velocity and acceleration
   references that are not set are zero.
+* keeps the value of the last cycle for a reference that the preceding controller is writing
+  at the same time (locked).
+* exports no effort reference. A controller with only effort command interfaces (PID adapter)
+  gets no effort feed-forward in chained mode.
 * rejects action goals and ignores the trajectory topic. The preceding controller checks the
   tolerances and reports the result of the action.
 * publishes ``~/controller_state`` with the references as ``reference``.
 
 When the preceding controller is deactivated, the controller manager restarts the controller
 without chained mode. Then it accepts trajectories from the action and the topic again.
+
+.. note::
+  The controller derives from ``ChainableControllerInterface``. Its ``update()`` is ``final``.
+  A class that derives from the joint trajectory controller and overrides ``update()`` must
+  override ``update_and_write_commands()`` instead. The controller reads the action goal and the
+  topic in ``update_reference_from_subscribers()``.
 
 States
 ,,,,,,,,,,,,,,,,,,

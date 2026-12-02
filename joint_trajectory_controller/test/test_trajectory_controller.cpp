@@ -24,6 +24,7 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -3839,10 +3840,10 @@ class TrajectoryControllerChainedTest : public TrajectoryControllerTest
 public:
   /// Configure the controller, export its references, set the chained mode and activate it.
   std::vector<hardware_interface::CommandInterface::SharedPtr> SetUpChainedController(
-    rclcpp::Executor & executor, bool chained_mode = true)
+    rclcpp::Executor & executor, bool chained_mode = true, double k_p = 0.0)
   {
     SetUpTrajectoryController(executor, {{"allow_nonzero_velocity_at_trajectory_end", true}});
-    SetPidParameters();
+    SetPidParameters(k_p);
     EXPECT_TRUE(configure_succeeds(traj_controller_));
     auto references = traj_controller_->export_reference_interfaces();
     EXPECT_TRUE(traj_controller_->set_chained_mode(chained_mode));
@@ -3986,4 +3987,62 @@ TEST_F(TrajectoryControllerChainedTest, follows_trajectory_topic_after_chained_m
   EXPECT_NEAR(3.0, pos_cmd_interfaces_[0]->get_optional().value(), EPS);
   EXPECT_NEAR(4.0, pos_cmd_interfaces_[1]->get_optional().value(), EPS);
   EXPECT_NEAR(5.0, pos_cmd_interfaces_[2]->get_optional().value(), EPS);
+}
+
+TEST_F(TrajectoryControllerChainedTest, keeps_last_reference_while_writer_holds_lock)
+{
+  command_interface_types_ = {"position", "velocity"};
+  state_interface_types_ = {"position", "velocity"};
+  rclcpp::executors::SingleThreadedExecutor executor;
+  const auto references = SetUpChainedController(executor);
+  const size_t velocity_offset = joint_names_.size();
+
+  SetReferences(references, 0, {1.1, 2.2, 3.3});
+  SetReferences(references, 1, {0.1, 0.2, 0.3});
+  traj_controller_->update(rclcpp::Time(0, 0, RCL_STEADY_TIME), rclcpp::Duration(0, 10000000));
+
+  SetReferences(references, 0, {4.4, 5.5, 6.6});
+  SetReferences(references, 1, {0.4, 0.5, 0.6});
+  {
+    // The preceding controller writes the references of joint 1 in this cycle.
+    std::unique_lock<std::shared_mutex> position_lock(references[0]->get_mutex());
+    std::unique_lock<std::shared_mutex> velocity_lock(references[velocity_offset]->get_mutex());
+    traj_controller_->update(
+      rclcpp::Time(0, 10000000, RCL_STEADY_TIME), rclcpp::Duration(0, 10000000));
+  }
+  // The locked references keep the value of the last cycle, the others are new.
+  EXPECT_NEAR(1.1, pos_cmd_interfaces_[0]->get_optional().value(), EPS);
+  EXPECT_NEAR(0.1, vel_cmd_interfaces_[0]->get_optional().value(), EPS);
+  EXPECT_NEAR(5.5, pos_cmd_interfaces_[1]->get_optional().value(), EPS);
+  EXPECT_NEAR(0.5, vel_cmd_interfaces_[1]->get_optional().value(), EPS);
+
+  traj_controller_->update(
+    rclcpp::Time(0, 20000000, RCL_STEADY_TIME), rclcpp::Duration(0, 10000000));
+  EXPECT_NEAR(4.4, pos_cmd_interfaces_[0]->get_optional().value(), EPS);
+  EXPECT_NEAR(0.4, vel_cmd_interfaces_[0]->get_optional().value(), EPS);
+}
+
+TEST_F(TrajectoryControllerChainedTest, pid_adapter_writes_velocity_commands_in_chained_mode)
+{
+  command_interface_types_ = {"velocity"};
+  state_interface_types_ = {"position", "velocity"};
+  rclcpp::executors::SingleThreadedExecutor executor;
+  constexpr double k_p = 2.0;
+  const auto references = SetUpChainedController(executor, true, k_p);
+
+  // Desired position 0.1 above the current position, desired velocity 0.3.
+  std::vector<double> positions(joint_names_.size());
+  for (size_t i = 0; i < joint_names_.size(); ++i)
+  {
+    positions[i] = INITIAL_POS_JOINTS[i] + 0.1;
+  }
+  SetReferences(references, 0, positions);
+  SetReferences(references, 1, {0.3, 0.3, 0.3});
+  traj_controller_->update(rclcpp::Time(0, 0, RCL_STEADY_TIME), rclcpp::Duration(0, 10000000));
+
+  // Velocity feed-forward plus P term of the position error.
+  for (size_t i = 0; i < joint_names_.size(); ++i)
+  {
+    EXPECT_NEAR(0.3 + k_p * 0.1, vel_cmd_interfaces_[i]->get_optional().value(), 1e-6);
+  }
 }

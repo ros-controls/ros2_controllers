@@ -62,15 +62,15 @@ public:
   controller_interface::InterfaceConfiguration state_interface_configuration() const override;
 
   /**
-   * @brief Update the commands from the active trajectory, or from the reference interfaces in
-   * chained mode.
+   * @brief Update the speed scaling and the parameters. Then write the commands from the active
+   * trajectory, or in chained mode from the reference interfaces.
    */
   controller_interface::return_type update_and_write_commands(
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
 
   /**
-   * @brief Do nothing: in not chained mode, update_and_write_commands() takes new trajectories
-   * from the topic and the action server.
+   * @brief Take the active action goal and a new trajectory from the topic or the action server.
+   * The controller manager calls it only when the controller is not in chained mode.
    */
   controller_interface::return_type update_reference_from_subscribers(
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
@@ -109,7 +109,8 @@ protected:
    * @brief Write the commands for the desired state from the reference interfaces.
    *
    * Missing (NaN) position references keep the last command. Missing velocity and acceleration
-   * references are zero.
+   * references are zero. If the preceding controller holds the lock of a reference, the value
+   * of the last cycle stays.
    */
   void update_commands_in_chained_mode(const rclcpp::Time & time, const rclcpp::Duration & period);
 
