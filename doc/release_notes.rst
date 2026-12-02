@@ -16,6 +16,7 @@ state_interfaces_broadcaster
 cartesian_trajectory_controller
 *******************************
 * 🚀 The cartesian_trajectory_controller was added 🎉. It extends the joint_trajectory_controller to follow end-effector pose trajectories, using Cartesian interpolation and differential inverse kinematics (`#2664 <https://github.com/ros-controls/ros2_controllers/pull/2664>`_).
+* The controller is chainable like the joint_trajectory_controller. In chained mode it ignores ``~/cartesian_reference``. (`#2756 <https://github.com/ros-controls/ros2_controllers/pull/2756>`_)
 
 force_torque_sensor_broadcaster
 *******************************

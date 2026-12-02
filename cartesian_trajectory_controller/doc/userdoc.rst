@@ -149,7 +149,11 @@ Description of controller's interfaces
 References
 ^^^^^^^^^^
 
-(the controller is not yet implemented as chainable controller)
+The controller is chainable like the
+:ref:`joint trajectory controller <joint_trajectory_controller_userdoc>`. It exports the joint
+reference interfaces ``<controller_name>/<joint>/position``, ``<controller_name>/<joint>/velocity``
+and ``<controller_name>/<joint>/acceleration``. In chained mode it writes the commands from these
+references and ignores ``~/cartesian_reference``.
 
 States
 ^^^^^^
