@@ -3857,33 +3857,69 @@ public:
     const std::vector<hardware_interface::CommandInterface::SharedPtr> & references,
     size_t type_index, const std::vector<double> & values)
   {
-    for (size_t i = 0; i < values.size(); ++i)
+    const std::vector<std::string> types = {"position", "velocity", "acceleration", "effort"};
+    size_t i = 0;
+    for (const auto & reference : references)
     {
-      ASSERT_TRUE(references[type_index * joint_names_.size() + i]->set_value(values[i]));
+      if (reference->get_interface_name() == types[type_index])
+      {
+        ASSERT_LT(i, values.size());
+        ASSERT_TRUE(reference->set_value(values[i++]));
+      }
     }
+    ASSERT_EQ(i, values.size()) << "references of type '" << types[type_index] << "'";
+  }
+
+  /// Configure the controller and check the names of its references.
+  void ExpectReferenceTypes(rclcpp::Executor & executor, const std::vector<std::string> & types)
+  {
+    SetUpTrajectoryController(executor);
+    ASSERT_TRUE(configure_succeeds(traj_controller_));
+    const auto references = traj_controller_->export_reference_interfaces();
+    ASSERT_EQ(references.size(), types.size() * joint_names_.size());
+    for (size_t type = 0; type < types.size(); ++type)
+    {
+      for (size_t i = 0; i < joint_names_.size(); ++i)
+      {
+        const auto & reference = references[type * joint_names_.size() + i];
+        EXPECT_EQ(
+          reference->get_name(), controller_name_ + "/" + joint_names_[i] + "/" + types[type]);
+        EXPECT_TRUE(std::isnan(reference->get_optional().value()));
+      }
+    }
+    EXPECT_TRUE(traj_controller_->is_chainable());
   }
 };
 
-TEST_F(TrajectoryControllerChainedTest, exports_position_velocity_acceleration_effort_references)
+TEST_F(TrajectoryControllerChainedTest, exports_position_references_for_position_commands)
 {
+  command_interface_types_ = {"position"};
   rclcpp::executors::SingleThreadedExecutor executor;
-  SetUpTrajectoryController(executor);
-  ASSERT_TRUE(configure_succeeds(traj_controller_));
+  ExpectReferenceTypes(executor, {"position"});
+}
 
-  const auto references = traj_controller_->export_reference_interfaces();
-  ASSERT_EQ(references.size(), 4 * joint_names_.size());
-  const std::vector<std::string> types = {"position", "velocity", "acceleration", "effort"};
-  for (size_t type = 0; type < types.size(); ++type)
-  {
-    for (size_t i = 0; i < joint_names_.size(); ++i)
-    {
-      const auto & reference = references[type * joint_names_.size() + i];
-      EXPECT_EQ(
-        reference->get_name(), controller_name_ + "/" + joint_names_[i] + "/" + types[type]);
-      EXPECT_TRUE(std::isnan(reference->get_optional().value()));
-    }
-  }
-  EXPECT_TRUE(traj_controller_->is_chainable());
+TEST_F(TrajectoryControllerChainedTest, exports_references_of_the_command_interface_types)
+{
+  command_interface_types_ = {"position", "velocity", "acceleration"};
+  state_interface_types_ = {"position", "velocity", "acceleration"};
+  rclcpp::executors::SingleThreadedExecutor executor;
+  ExpectReferenceTypes(executor, {"position", "velocity", "acceleration"});
+}
+
+TEST_F(TrajectoryControllerChainedTest, exports_position_and_effort_references)
+{
+  command_interface_types_ = {"position", "effort"};
+  state_interface_types_ = {"position", "velocity"};
+  rclcpp::executors::SingleThreadedExecutor executor;
+  ExpectReferenceTypes(executor, {"position", "effort"});
+}
+
+TEST_F(TrajectoryControllerChainedTest, exports_position_velocity_effort_references_for_pid_adapter)
+{
+  command_interface_types_ = {"effort"};
+  state_interface_types_ = {"position", "velocity"};
+  rclcpp::executors::SingleThreadedExecutor executor;
+  ExpectReferenceTypes(executor, {"position", "velocity", "effort"});
 }
 
 TEST_F(TrajectoryControllerChainedTest, holds_position_until_first_reference)
@@ -3906,7 +3942,6 @@ TEST_F(TrajectoryControllerChainedTest, writes_position_references_to_commands)
 
   const std::vector<double> positions = {1.1, 2.2, 3.3};
   SetReferences(references, 0, positions);
-  SetReferences(references, 1, {0.1, 0.2, 0.3});
   traj_controller_->update(rclcpp::Time(0, 0, RCL_STEADY_TIME), rclcpp::Duration(0, 10000000));
   for (size_t i = 0; i < joint_names_.size(); ++i)
   {

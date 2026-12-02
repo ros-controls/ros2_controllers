@@ -178,9 +178,17 @@ References
 ,,,,,,,,,,,,,,,,,,
 
 The controller is chainable. It exports the reference interfaces
-``<controller_name>/<joint>/position``, ``<controller_name>/<joint>/velocity``,
-``<controller_name>/<joint>/acceleration`` and ``<controller_name>/<joint>/effort`` for all
-``joints``.
+``<controller_name>/<joint>/<type>`` for all ``joints`` and the types that its command interfaces
+use:
+
+* ``position``: always.
+* ``velocity``: with a ``velocity`` command interface, or with the PID adapter.
+* ``acceleration``: with an ``acceleration`` command interface.
+* ``effort``: with an ``effort`` command interface.
+
+For example, the command interfaces ``position, velocity`` give the references ``position`` and
+``velocity``, and the command interface ``effort`` (PID adapter) gives ``position``, ``velocity``
+and ``effort``.
 
 A preceding controller claims these interfaces and puts the controller into chained mode.
 For example, a joint trajectory controller for several robots sets its ``command_joints`` to

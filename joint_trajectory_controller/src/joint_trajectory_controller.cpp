@@ -642,14 +642,19 @@ void JointTrajectoryController::update_commands_in_chained_mode(
   state_current_.time_from_start.nanosec = 0;
   read_state_from_state_interfaces(state_current_);
 
-  // Desired state from the reference interfaces, ordered as [positions, velocities,
-  // accelerations, efforts] of all joints (see on_export_reference_interfaces_list()).
-  // If the writer holds the lock of a reference, keep the value of the last cycle.
+  // Desired state from the reference interfaces (see on_export_reference_interfaces_list()).
+  // A type that is not exported stays NaN. If the writer holds the lock of a reference, keep the
+  // value of the last cycle.
   auto read_reference = [&](size_t type_index, size_t joint_index, double & value)
   {
+    if (reference_type_offsets_[type_index] < 0)
+    {
+      return;
+    }
     const auto reference_op =
-      ordered_exported_reference_interfaces_[type_index * dof_ + joint_index]
-        ->get_optional<double>();
+      ordered_exported_reference_interfaces_
+        [static_cast<size_t>(reference_type_offsets_[type_index]) + joint_index]
+          ->get_optional<double>();
     if (reference_op.has_value())
     {
       value = reference_op.value();
@@ -1036,6 +1041,21 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
     (has_effort_command_interface_ && params_.command_interfaces.size() == 1);
 
   closed_loop_pid_command_.resize(dof_, 0.0);
+
+  // Reference interfaces for chained mode: the types that the command interfaces use.
+  const std::vector<bool> use_reference_type = {
+    true, has_velocity_command_interface_ || use_closed_loop_pid_adapter_,
+    has_acceleration_command_interface_, has_effort_command_interface_};
+  reference_interface_types_.clear();
+  reference_type_offsets_.assign(allowed_interface_types_.size(), -1);
+  for (size_t index = 0; index < allowed_interface_types_.size(); ++index)
+  {
+    if (use_reference_type[index])
+    {
+      reference_type_offsets_[index] = static_cast<int>(reference_interface_types_.size() * dof_);
+      reference_interface_types_.push_back(allowed_interface_types_[index]);
+    }
+  }
 
   if (use_closed_loop_pid_adapter_)
   {

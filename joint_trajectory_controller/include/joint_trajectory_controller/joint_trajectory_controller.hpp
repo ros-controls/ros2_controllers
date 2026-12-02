@@ -91,8 +91,8 @@ public:
 
 protected:
   /**
-   * @brief Export the reference interfaces '<controller name>/<joint>/<type>' for the types
-   * 'position', 'velocity', 'acceleration' and 'effort' of all joints.
+   * @brief Export the reference interfaces '<controller name>/<joint>/<type>' of all joints for
+   * the types that the command interfaces use (see reference_interface_types_).
    *
    * In chained mode, a preceding controller (for example a JTC for several robots) writes the
    * desired state of each control cycle to these interfaces.
@@ -109,21 +109,23 @@ protected:
    * @brief Write the commands for the desired state from the reference interfaces.
    *
    * Missing (NaN) position references keep the last command. Missing velocity, acceleration and
-   * effort references are zero. If the preceding controller holds the lock of a reference, the
-   * value of the last cycle stays.
+   * effort references are zero, also for types that are not exported. If the preceding controller
+   * holds the lock of a reference, the value of the last cycle stays.
    */
   void update_commands_in_chained_mode(const rclcpp::Time & time, const rclcpp::Duration & period);
 
   /// Desired state in chained mode, from the reference interfaces.
   trajectory_msgs::msg::JointTrajectoryPoint chained_desired_;
 
-  /// Types of the reference interfaces, in the order of export.
-  const std::vector<std::string> reference_interface_types_ = {
-    hardware_interface::HW_IF_POSITION,
-    hardware_interface::HW_IF_VELOCITY,
-    hardware_interface::HW_IF_ACCELERATION,
-    hardware_interface::HW_IF_EFFORT,
-  };
+  /**
+   * Types of the reference interfaces, in the order of export. Set in on_configure() from the
+   * command interfaces: position always, velocity with velocity command interfaces or the PID
+   * adapter, acceleration and effort with the command interfaces of the same type.
+   */
+  std::vector<std::string> reference_interface_types_;
+  /// Index of the first reference of each type of allowed_interface_types_ in
+  /// ordered_exported_reference_interfaces_. Negative if the type is not exported.
+  std::vector<int> reference_type_offsets_;
 
   // To reduce number of variables and to make the code shorter the interfaces are ordered in types
   // as the following constants
