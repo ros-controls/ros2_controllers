@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(tricycle_controller LANGUAGES CXX)
 
+set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")
   add_compile_options(-Wall -Wextra -Wpedantic -Wconversion)
 endif()
