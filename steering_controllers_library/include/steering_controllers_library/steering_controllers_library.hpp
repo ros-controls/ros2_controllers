@@ -15,11 +15,14 @@
 #ifndef STEERING_CONTROLLERS_LIBRARY__STEERING_CONTROLLERS_LIBRARY_HPP_
 #define STEERING_CONTROLLERS_LIBRARY__STEERING_CONTROLLERS_LIBRARY_HPP_
 
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "control_toolbox/rate_limiter.hpp"
 #include "controller_interface/chainable_controller_interface.hpp"
 #include "hardware_interface/handle.hpp"
 #include "rclcpp_lifecycle/state.hpp"
@@ -89,6 +92,7 @@ public:
   using SteeringControllerStateMsg = control_msgs::msg::SteeringControllerStatus;
 
 protected:
+  void reset_buffers();
   controller_interface::CallbackReturn set_interface_numbers(
     size_t nr_state_itfs, size_t nr_cmd_itfs, size_t nr_ref_itfs);
 
@@ -100,6 +104,9 @@ protected:
   // save the last reference in case of unable to get value from box
   ControllerTwistReferenceMsg current_ref_;
   rclcpp::Duration ref_timeout_ = rclcpp::Duration::from_seconds(0.0);  // 0ms
+  // Copy of ref_timeout_ for reference_callback(), which runs on the executor thread while the
+  // update loop may change the timeout at runtime.
+  std::atomic<int64_t> ref_timeout_ns_{0};
 
   // Command subscribers and Controller State publisher
   rclcpp::Subscription<ControllerTwistReferenceMsg>::SharedPtr ref_subscriber_twist_ = nullptr;
@@ -134,6 +141,12 @@ protected:
   std::unique_ptr<ControllerStatePublisher> controller_state_publisher_;
   SteeringControllerStateMsg controller_state_msg_;
 
+  std::shared_ptr<rclcpp::Publisher<ControllerTwistReferenceMsg>> limited_velocity_publisher_ =
+    nullptr;
+  std::shared_ptr<realtime_tools::RealtimePublisher<ControllerTwistReferenceMsg>>
+    rt_limited_velocity_publisher_ = nullptr;
+  ControllerTwistReferenceMsg limited_velocity_message_;
+
   // name constants for state interfaces
   size_t nr_state_itfs_;
   // name constants for command interfaces
@@ -144,6 +157,14 @@ protected:
   // last velocity commands for open loop odometry
   double last_linear_velocity_ = 0.0;
   double last_angular_velocity_ = 0.0;
+
+  // Speed limiters
+  std::unique_ptr<control_toolbox::RateLimiter<double>> limiter_linear_;
+  std::unique_ptr<control_toolbox::RateLimiter<double>> limiter_angular_;
+
+  // Previous two [linear, angular] commands for jerk limiting: front = second to last, back = last.
+  // A fixed-size array, because a std::queue (deque) allocates in the realtime loop.
+  std::array<std::array<double, 2>, 2> previous_two_commands_{};
 
   std::vector<std::string> traction_joints_state_names_;
   std::vector<std::string> steering_joints_state_names_;

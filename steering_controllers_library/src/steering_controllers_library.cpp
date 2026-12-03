@@ -46,6 +46,7 @@ void reset_controller_reference_msg(
   msg.twist.angular.z = std::numeric_limits<double>::quiet_NaN();
 }
 constexpr auto DEFAULT_SET_ODOM_SERVICE = "~/set_odometry";
+constexpr auto DEFAULT_COMMAND_OUT_TOPIC = "~/cmd_vel_out";
 }  // namespace
 
 namespace steering_controllers_library
@@ -84,6 +85,26 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
   params_ = param_listener_->get_params();
+
+  try
+  {
+    limiter_linear_ = std::make_unique<control_toolbox::RateLimiter<double>>(
+      params_.linear.x.min_velocity, params_.linear.x.max_velocity,
+      params_.linear.x.max_acceleration_reverse, params_.linear.x.max_acceleration,
+      params_.linear.x.max_deceleration, params_.linear.x.max_deceleration_reverse,
+      params_.linear.x.min_jerk, params_.linear.x.max_jerk);
+    limiter_angular_ = std::make_unique<control_toolbox::RateLimiter<double>>(
+      params_.angular.z.min_velocity, params_.angular.z.max_velocity,
+      params_.angular.z.max_acceleration_reverse, params_.angular.z.max_acceleration,
+      params_.angular.z.max_deceleration, params_.angular.z.max_deceleration_reverse,
+      params_.angular.z.min_jerk, params_.angular.z.max_jerk);
+  }
+  catch (const std::invalid_argument & e)
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "Failed to configure speed limiter parameters: %s", e.what());
+    return controller_interface::CallbackReturn::ERROR;
+  }
 
   // call method from implementations, sets odometry type
   configure_odometry();
@@ -273,12 +294,12 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
 
   // Reference Subscriber
   ref_timeout_ = rclcpp::Duration::from_seconds(params_.reference_timeout);
+  ref_timeout_ns_.store(ref_timeout_.nanoseconds());
   ref_subscriber_twist_ = get_node()->create_subscription<ControllerTwistReferenceMsg>(
     "~/reference", subscribers_qos,
     std::bind(&SteeringControllersLibrary::reference_callback, this, std::placeholders::_1));
 
-  reset_controller_reference_msg(current_ref_, get_node());
-  input_ref_.set(current_ref_);
+  reset_buffers();
 
   try
   {
@@ -286,6 +307,22 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
     odom_s_publisher_ = get_node()->create_publisher<ControllerStateMsgOdom>(
       "~/odometry", rclcpp::SystemDefaultsQoS());
     rt_odom_state_publisher_ = std::make_unique<ControllerStatePublisherOdom>(odom_s_publisher_);
+  }
+  catch (const std::exception & e)
+  {
+    fprintf(
+      stderr, "Exception thrown during publisher creation at configure stage with message : %s \n",
+      e.what());
+    return controller_interface::CallbackReturn::ERROR;
+  }
+
+  try
+  {
+    limited_velocity_publisher_ = get_node()->create_publisher<ControllerTwistReferenceMsg>(
+      DEFAULT_COMMAND_OUT_TOPIC, rclcpp::SystemDefaultsQoS());
+    rt_limited_velocity_publisher_ =
+      std::make_shared<realtime_tools::RealtimePublisher<ControllerTwistReferenceMsg>>(
+        limited_velocity_publisher_);
   }
   catch (const std::exception & e)
   {
@@ -394,8 +431,9 @@ void SteeringControllersLibrary::reference_callback(
     msg->header.stamp = get_node()->now();
   }
   const auto age_of_last_command = get_node()->now() - msg->header.stamp;
+  const auto ref_timeout = rclcpp::Duration::from_nanoseconds(ref_timeout_ns_.load());
 
-  if (ref_timeout_ == rclcpp::Duration::from_seconds(0) || age_of_last_command <= ref_timeout_)
+  if (ref_timeout == rclcpp::Duration::from_seconds(0) || age_of_last_command <= ref_timeout)
   {
     input_ref_.set(*msg);
   }
@@ -406,7 +444,7 @@ void SteeringControllersLibrary::reference_callback(
       "Received message has timestamp %.10f older for %.10f which is more then allowed timeout "
       "(%.4f).",
       rclcpp::Time(msg->header.stamp).seconds(), age_of_last_command.seconds(),
-      ref_timeout_.seconds());
+      ref_timeout.seconds());
   }
 }
 
@@ -480,17 +518,33 @@ bool SteeringControllersLibrary::on_set_chained_mode(bool /*chained_mode*/) { re
 controller_interface::CallbackReturn SteeringControllersLibrary::on_activate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  // Try to set default value in command.
-  // If this fails, then another command will be received soon anyways.
-  reset_controller_reference_msg(current_ref_, get_node());
-  input_ref_.try_set(current_ref_);
+  // Reset history and references to avoid stale values after a deactivate->activate cycle.
+  reset_buffers();
 
   return controller_interface::CallbackReturn::SUCCESS;
+}
+
+void SteeringControllersLibrary::reset_buffers()
+{
+  for (auto & ref_itf : ordered_exported_reference_interfaces_)
+  {
+    if (!ref_itf->set_value(std::numeric_limits<double>::quiet_NaN()))
+    {
+      RCLCPP_WARN(get_node()->get_logger(), "Failed to reset reference interface to NaN");
+    }
+  }
+
+  previous_two_commands_ = {};
+
+  reset_controller_reference_msg(current_ref_, get_node());
+  input_ref_.set(current_ref_);
 }
 
 controller_interface::CallbackReturn SteeringControllersLibrary::on_deactivate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
+  reset_buffers();
+
   for (size_t i = 0; i < nr_cmd_itfs_; ++i)
   {
     if (!command_interfaces_[i].set_value(std::numeric_limits<double>::quiet_NaN()))
@@ -579,12 +633,63 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
 {
   auto logger = get_node()->get_logger();
 
+  if (param_listener_->try_update_params(params_))
+  {
+    ref_timeout_ = rclcpp::Duration::from_seconds(params_.reference_timeout);
+    ref_timeout_ns_.store(ref_timeout_.nanoseconds());
+    try
+    {
+      limiter_linear_->set_params(
+        params_.linear.x.min_velocity, params_.linear.x.max_velocity,
+        params_.linear.x.max_acceleration_reverse, params_.linear.x.max_acceleration,
+        params_.linear.x.max_deceleration, params_.linear.x.max_deceleration_reverse,
+        params_.linear.x.min_jerk, params_.linear.x.max_jerk);
+      limiter_angular_->set_params(
+        params_.angular.z.min_velocity, params_.angular.z.max_velocity,
+        params_.angular.z.max_acceleration_reverse, params_.angular.z.max_acceleration,
+        params_.angular.z.max_deceleration, params_.angular.z.max_deceleration_reverse,
+        params_.angular.z.min_jerk, params_.angular.z.max_jerk);
+    }
+    catch (const std::invalid_argument & e)
+    {
+      RCLCPP_ERROR_THROTTLE(
+        logger, *get_node()->get_clock(), 1000, "Failed to update speed limiter parameters: %s",
+        e.what());
+    }
+  }
+
   // store current ref (for open loop odometry) and update odometry
   const auto ref_0 = ordered_exported_reference_interfaces_[0]->get_optional<double>();
   const auto ref_1 = ordered_exported_reference_interfaces_[1]->get_optional<double>();
   const double ref_linear = ref_0.value_or(std::numeric_limits<double>::quiet_NaN());
   const double ref_angular = ref_1.value_or(std::numeric_limits<double>::quiet_NaN());
 
+  const bool has_reference = !std::isnan(ref_linear) && !std::isnan(ref_angular);
+  double linear_command = 0.0;
+  double angular_command = 0.0;
+
+  if (has_reference)
+  {
+    linear_command = ref_linear;
+    angular_command = ref_angular;
+
+    double & last_linear = previous_two_commands_.back()[0];
+    double & second_to_last_linear = previous_two_commands_.front()[0];
+    double & last_angular = previous_two_commands_.back()[1];
+    double & second_to_last_angular = previous_two_commands_.front()[1];
+
+    limiter_linear_->limit(linear_command, last_linear, second_to_last_linear, period.seconds());
+    limiter_angular_->limit(
+      angular_command, last_angular, second_to_last_angular, period.seconds());
+  }
+  // Record the zero command on a reference gap too, so the next reference ramps up from the stop.
+  previous_two_commands_ = {{previous_two_commands_.back(), {{linear_command, angular_command}}}};
+
+  // store limited command for open loop odometry (zero if there is no valid reference)
+  last_linear_velocity_ = linear_command;
+  last_angular_velocity_ = angular_command;
+
+  // Odometry must be updated before get_commands(), which uses the steering feedback it stores.
   // check if odometry set was requested by non-RT thread
   if (set_odom_requested_.load())
   {
@@ -598,35 +703,15 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   }
   else
   {
-    // store current ref (for open loop odometry) and update odometry
-    if (std::isfinite(ref_linear))
-    {
-      last_linear_velocity_ = ref_linear;
-    }
-    else
-    {
-      last_linear_velocity_ = 0.0;
-    }
-    if (std::isfinite(ref_angular))
-    {
-      last_angular_velocity_ = ref_angular;
-    }
-    else
-    {
-      last_angular_velocity_ = 0.0;
-    }
     update_odometry(period);
   }
 
   // MOVE ROBOT
 
-  // Limit velocities and accelerations:
-  // TODO(destogl): add limiter for the velocities
-
-  if (!std::isnan(ref_linear) && !std::isnan(ref_angular))
+  if (has_reference)
   {
     auto [traction_commands, steering_commands] = odometry_.get_commands(
-      ref_linear, ref_angular, params_.open_loop,
+      linear_command, angular_command, params_.open_loop,
       params_.reduce_wheel_speed_until_steering_reached);
 
     for (size_t i = 0; i < params_.traction_joints_names.size(); i++)
@@ -766,6 +851,21 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
     controller_state_publisher_->try_publish(controller_state_msg_);
   }
 
+  // Publish limited velocity
+  // Always publish: get_subscription_count() takes middleware locks (and is racy on rmw_zenoh),
+  // while try_publish() only try_locks and hands the message to the non-realtime thread.
+  if (rt_limited_velocity_publisher_)
+  {
+    limited_velocity_message_.header.stamp = time;
+    limited_velocity_message_.twist.linear.x = last_linear_velocity_;
+    limited_velocity_message_.twist.linear.y = 0.0;
+    limited_velocity_message_.twist.linear.z = 0.0;
+    limited_velocity_message_.twist.angular.x = 0.0;
+    limited_velocity_message_.twist.angular.y = 0.0;
+    limited_velocity_message_.twist.angular.z = last_angular_velocity_;
+    rt_limited_velocity_publisher_->try_publish(limited_velocity_message_);
+  }
+
   std::ignore =
     ordered_exported_reference_interfaces_[0]->set_value(std::numeric_limits<double>::quiet_NaN());
   std::ignore =
@@ -800,18 +900,10 @@ bool SteeringControllersLibrary::reset()
 {
   odometry_.set_odometry(0.0, 0.0, 0.0);
 
-  reset_controller_reference_msg(current_ref_, get_node());
-  input_ref_.set(current_ref_);
+  reset_buffers();
 
   last_linear_velocity_ = std::numeric_limits<double>::quiet_NaN();
   last_angular_velocity_ = std::numeric_limits<double>::quiet_NaN();
-  for (auto & interface : ordered_exported_reference_interfaces_)
-  {
-    if (!interface->set_value(std::numeric_limits<double>::quiet_NaN()))
-    {
-      RCLCPP_WARN(get_node()->get_logger(), "Failed to reset reference interface to NaN");
-    }
-  }
 
   ref_subscriber_twist_.reset();
   set_odom_service_.reset();

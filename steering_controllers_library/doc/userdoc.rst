@@ -30,7 +30,8 @@ Other relevant features are:
 
 * support for front and rear steering configurations;
 * odometry publishing as Odometry and TF message;
-* input command timeout based on a parameter.
+* input command timeout based on a parameter;
+* optional velocity, acceleration and jerk limits on the linear ``x`` and angular ``z`` reference (``linear.x.*`` and ``angular.z.*`` parameters, ``NaN`` means unlimited). The limits can be changed at runtime. When the reference times out or is ``NaN``, the traction wheels stop immediately without applying the deceleration limits, and the next reference ramps up from zero.
 
 The command for the wheels are calculated using ``odometry`` library where based on concrete kinematics traction and steering commands are calculated.
 
@@ -93,6 +94,7 @@ Publishers
 - ``<controller_name>/odometry``          [`nav_msgs/msg/Odometry <odometry_msg_>`_]
 - ``<controller_name>/tf_odometry``       [`tf2_msgs/msg/TFMessage <tf_msg_>`_]
 - ``<controller_name>/controller_state``  [`control_msgs/msg/SteeringControllerStatus <steering_controller_status_msg_>`_]
+- ``<controller_name>/cmd_vel_out``  [`geometry_msgs/msg/TwistStamped <twist_msg_>`_], the reference after the limits were applied
 
 Services
 ,,,,,,,,,,,

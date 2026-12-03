@@ -69,21 +69,21 @@ steering_controllers_library:
     type: int,
     default_value: 10,
     description: "The number of velocity samples to average together to compute the odometry twist.linear.x and twist.angular.z velocities.",
-    read_only: false,
+    read_only: true,
   }
 
   base_frame_id: {
     type: string,
     default_value: "base_link",
     description: "Base frame_id set to value of base_frame_id.",
-    read_only: false,
+    read_only: true,
   }
 
   odom_frame_id: {
     type: string,
     default_value: "odom",
     description: "Odometry frame_id set to value of odom_frame_id.",
-    read_only: false,
+    read_only: true,
   }
 
   enable_odom_tf: {
@@ -105,14 +105,14 @@ steering_controllers_library:
     type: double_array,
     default_value: [0.0, 7.0, 14.0, 21.0, 28.0, 35.0],
     description: "diagonal values of twist covariance matrix.",
-    read_only: false,
+    read_only: true,
   }
 
   pose_covariance_diagonal: {
     type: double_array,
     default_value: [0.0, 7.0, 14.0, 21.0, 28.0, 35.0],
     description: "diagonal values of pose covariance matrix.",
-    read_only: false,
+    read_only: true,
   }
 
   position_feedback: {
@@ -120,5 +120,139 @@ steering_controllers_library:
     default_value: false,
     description: "Choice of feedback type, if position_feedback is false then ``HW_IF_VELOCITY`` is taken as interface type, if
     position_feedback is true then ``HW_IF_POSITION`` is taken as interface type",
-    read_only: false,
+    read_only: true,
   }
+
+  linear:
+    x:
+      max_velocity: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum velocity in forward direction.",
+        validation: {
+          "control_filters::gt_eq_or_nan<>": [0.0]
+        }
+      }
+      min_velocity: {
+        type: double,
+        default_value: .NAN,
+        description: "Minimum velocity, i.e. maximum velocity in reverse direction.",
+        validation: {
+          "control_filters::lt_eq_or_nan<>": [0.0]
+        }
+      }
+      max_acceleration: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum acceleration in forward direction.",
+        validation: {
+          "control_filters::gt_eq_or_nan<>": [0.0]
+        }
+      }
+      max_deceleration: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum deceleration in forward direction.",
+        validation: {
+          "control_filters::lt_eq_or_nan<>": [0.0]
+        }
+      }
+      max_acceleration_reverse: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum acceleration in reverse direction. If not set, -max_acceleration will be used.",
+        validation: {
+          "control_filters::lt_eq_or_nan<>": [0.0]
+        }
+      }
+      max_deceleration_reverse: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum deceleration in reverse direction. If not set, -max_deceleration will be used.",
+        validation: {
+          "control_filters::gt_eq_or_nan<>": [0.0]
+        }
+      }
+      max_jerk: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum jerk.",
+        validation: {
+          "control_filters::gt_eq_or_nan<>": [0.0]
+        }
+      }
+      min_jerk: {
+        type: double,
+        default_value: .NAN,
+        description: "Minimum jerk, i.e. maximum jerk in negative direction.",
+        validation: {
+          "control_filters::lt_eq_or_nan<>": [0.0]
+        }
+      }
+
+  angular:
+    z:
+      max_velocity: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum velocity in positive direction.",
+        validation: {
+          "control_filters::gt_eq_or_nan<>": [0.0]
+        }
+      }
+      min_velocity: {
+        type: double,
+        default_value: .NAN,
+        description: "Minimum velocity, i.e. maximum velocity in negative direction.",
+        validation: {
+          "control_filters::lt_eq_or_nan<>": [0.0]
+        }
+      }
+      max_acceleration: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum acceleration in positive direction.",
+        validation: {
+          "control_filters::gt_eq_or_nan<>": [0.0]
+        }
+      }
+      max_deceleration: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum deceleration in positive direction.",
+        validation: {
+          "control_filters::lt_eq_or_nan<>": [0.0]
+        }
+      }
+      max_acceleration_reverse: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum acceleration in negative direction. If not set, -max_acceleration will be used.",
+        validation: {
+          "control_filters::lt_eq_or_nan<>": [0.0]
+        }
+      }
+      max_deceleration_reverse: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum deceleration in negative direction. If not set, -max_deceleration will be used.",
+        validation: {
+          "control_filters::gt_eq_or_nan<>": [0.0]
+        }
+      }
+      max_jerk: {
+        type: double,
+        default_value: .NAN,
+        description: "Maximum jerk.",
+        validation: {
+          "control_filters::gt_eq_or_nan<>": [0.0]
+        }
+      }
+      min_jerk: {
+        type: double,
+        default_value: .NAN,
+        description: "Minimum jerk, i.e. maximum jerk in negative direction.",
+        validation: {
+          "control_filters::lt_eq_or_nan<>": [0.0]
+        }
+      }
