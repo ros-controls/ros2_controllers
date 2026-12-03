@@ -881,3 +881,33 @@ int main(int argc, char ** argv)
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+// In chained mode the controller follows the joint references and ignores Cartesian targets.
+TEST_F(CartesianTrajectoryControllerTest, chained_mode_ignores_cartesian_reference)
+{
+  setup_controller();
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(controller_->is_chainable());
+  const auto references = controller_->export_reference_interfaces();
+  // Position, velocity and acceleration references, no effort.
+  ASSERT_EQ(references.size(), 3 * JOINTS.size());
+  ASSERT_TRUE(controller_->set_chained_mode(true));
+  assign_interfaces();
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  // The preceding controller moves the first joint by 0.05 rad and holds the others.
+  for (size_t i = 0; i < JOINTS.size(); ++i)
+  {
+    ASSERT_TRUE(references[i]->set_value(HOME[i] + (i == 0 ? 0.05 : 0.0)));
+  }
+  const Eigen::Isometry3d x0 = fk(HOME);
+  controller_->reference_callback(make_pose_msg(
+    BASE, x0.translation() + Eigen::Vector3d(0.1, 0.0, 0.0), Eigen::Quaterniond(x0.rotation()),
+    1.0));
+  run(20);
+
+  for (size_t i = 0; i < JOINTS.size(); ++i)
+  {
+    EXPECT_NEAR(HOME[i] + (i == 0 ? 0.05 : 0.0), joint_values_[i], 1e-9) << "joint " << i;
+  }
+}

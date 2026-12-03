@@ -21,6 +21,9 @@ effort_controllers
 
 joint_trajectory_controller
 *****************************
+* The controller derives from ``ChainableControllerInterface`` (`#2756 <https://github.com/ros-controls/ros2_controllers/pull/2756>`_).
+  Its ``update()`` is ``final``: a class that derives from the controller and overrides ``update()`` must override ``update_and_write_commands()`` instead.
+  The plugin base class is ``controller_interface::ChainableControllerInterface``; this also applies to the cartesian_trajectory_controller.
 * The default value of the ``constraints.goal_time`` parameter changed from ``0.0`` to ``10.0`` seconds and its semantics changed.
   Previously ``goal_time`` of ``0.0`` meant that the controller would wait a potentially infinite amount of time for the goal to be reached.
   Now, any **negative** ``goal_time`` (e.g. ``-1.0``) means the controller will wait indefinitely, while ``0.0`` disables the grace period so the goal must be reached on time, and positive values set a finite grace period in seconds.
