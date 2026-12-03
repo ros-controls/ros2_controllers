@@ -54,7 +54,11 @@ class TestFixture(unittest.TestCase):
         rclpy.shutdown()
 
     def test_node_start(self, proc_output):
-        time.sleep(2)
+        # poll instead of a fixed sleep: startup and discovery can take several seconds on slow CI runners
+        timeout = 10.0
+        start = time.time()
+        while node_name not in self.node.get_node_names() and time.time() - start < timeout:
+            time.sleep(0.1)
         assert node_name in self.node.get_node_names()
 
 
