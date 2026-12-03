@@ -737,6 +737,66 @@ TEST_F(TestTrajectoryActions, test_tolerances_via_actions)
   }
 }
 
+/**
+ * @brief Tolerances from a finished action goal must not apply to a later topic command
+ * (https://github.com/ros-controls/ros2_controllers/issues/2781)
+ */
+TEST_F(TestTrajectoryActions, topic_after_action_uses_default_tolerances)
+{
+  std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.joint1.goal", 0.1),
+    rclcpp::Parameter("constraints.joint2.goal", 0.1),
+    rclcpp::Parameter("constraints.joint3.goal", 0.1),
+    rclcpp::Parameter("constraints.goal_time", default_goal_time),
+    rclcpp::Parameter("constraints.stopped_velocity_tolerance", stopped_velocity_tolerance),
+    rclcpp::Parameter("constraints.joint1.trajectory", 0.1),
+    rclcpp::Parameter("constraints.joint2.trajectory", 0.1),
+    rclcpp::Parameter("constraints.joint3.trajectory", 0.1)};
+  SetUpExecutor(params);
+
+  // action goal with its own, looser path tolerance
+  {
+    SetUpControllerHardware();
+    std::vector<JointTrajectoryPoint> points(1);
+    points[0].time_from_start = rclcpp::Duration::from_seconds(0.5);
+    points[0].positions = {1.0, 2.0, 3.0};
+
+    std::vector<control_msgs::msg::JointTolerance> path_tolerance;
+    control_msgs::msg::JointTolerance tolerance;
+    tolerance.position = 0.5;
+    for (const auto & name : joint_names_)
+    {
+      tolerance.name = name;
+      path_tolerance.push_back(tolerance);
+    }
+    auto gh_future = sendActionGoal(points, 1.0, goal_options_, path_tolerance);
+    controller_hw_thread_.join();
+
+    ASSERT_TRUE(gh_future.get());
+    ASSERT_EQ(rclcpp_action::ResultCode::SUCCEEDED, common_resultcode_);
+  }
+
+  // topic command after the goal finished
+  const auto msg_before_topic = traj_controller_->get_installed_trajectory_msg();
+  builtin_interfaces::msg::Duration delay;
+  delay.sec = 0;
+  delay.nanosec = 500000000u;
+  publish(delay, {{1.05, 2.05, 3.05}}, rclcpp::Time(0, 0, RCL_STEADY_TIME));
+
+  update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
+  for (size_t k = 0;
+       k < 200 && traj_controller_->get_installed_trajectory_msg() == msg_before_topic; ++k)
+  {
+    UpdateCycles(1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_NE(traj_controller_->get_installed_trajectory_msg(), msg_before_topic)
+    << "topic trajectory was not installed";
+  UpdateCycles(5);
+
+  expectDefaultTolerances(traj_controller_->get_applied_tolerances());
+}
+
 TEST_F(TestTrajectoryActions, preempted_goal_receives_aborted_result)
 {
   SetUpExecutor();
