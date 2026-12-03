@@ -85,6 +85,12 @@ class FriendGpioCommandController : public gpio_controllers::GpioCommandControll
     WhenCommandContainsMoreInterfacesNameThenValuesForGpioUpdateShouldReturnFalse);
   FRIEND_TEST(
     GpioCommandControllerTestSuite,
+    WhenCommandContainsMoreInterfaceGroupsThanInterfaceValuesUpdateShouldReturnError);
+  FRIEND_TEST(
+    GpioCommandControllerTestSuite,
+    WhenCommandContainsMoreInterfaceValuesThanInterfaceGroupsUpdateShouldReturnError);
+  FRIEND_TEST(
+    GpioCommandControllerTestSuite,
     WhenGivenCommandInterfacesInDifferentOrderThenValueOfInterfacesShouldBeUpdated);
   FRIEND_TEST(
     GpioCommandControllerTestSuite,
@@ -484,6 +490,70 @@ TEST_F(
     {"gpio1", "gpio2"},
     {createInterfaceValue({"dig.1", "dig.2"}, {0.0}), createInterfaceValue({"ana.1"}, {30.0})});
   controller_->rt_command_.set(command);
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::ERROR);
+}
+
+TEST_F(
+  GpioCommandControllerTestSuite,
+  WhenCommandContainsMoreInterfaceGroupsThanInterfaceValuesUpdateShouldReturnError)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  move_to_activate_state(controller_->init(create_ctrl_params(node_options)));
+
+  const auto command =
+    createGpioCommand({"gpio1", "gpio2"}, {createInterfaceValue({"dig.1"}, {1.0})});
+  controller_->rt_command_.set(command);
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::ERROR);
+}
+
+TEST_F(
+  GpioCommandControllerTestSuite,
+  WhenCommandContainsMoreInterfaceValuesThanInterfaceGroupsUpdateShouldReturnError)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  move_to_activate_state(controller_->init(create_ctrl_params(node_options)));
+
+  const auto command = createGpioCommand(
+    {"gpio1"}, {createInterfaceValue({"dig.1", "dig.2"}, {0.0, 1.0}),
+                createInterfaceValue({"ana.1"}, {30.0})});
+  controller_->rt_command_.set(command);
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::ERROR);
+}
+
+TEST_F(
+  GpioCommandControllerTestSuite,
+  WhenCommandWithMoreInterfaceGroupsThanInterfaceValuesIsSentViaTopicUpdateShouldReturnError)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  move_to_activate_state(controller_->init(create_ctrl_params(node_options)));
+
+  auto command_pub = node->create_publisher<CmdType>(
+    std::string(controller_->get_node()->get_name()) + "/commands", rclcpp::SystemDefaultsQoS());
+  const auto command =
+    createGpioCommand({"gpio1", "gpio2"}, {createInterfaceValue({"dig.1"}, {1.0})});
+  command_pub->publish(command);
+  wait_one_miliseconds_for_timeout();
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
     controller_interface::return_type::ERROR);
