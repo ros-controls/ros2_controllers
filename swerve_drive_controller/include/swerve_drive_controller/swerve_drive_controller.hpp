@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-
 #ifndef SWERVE_DRIVE_CONTROLLER__SWERVE_DRIVE_CONTROLLER_HPP_
 #define SWERVE_DRIVE_CONTROLLER__SWERVE_DRIVE_CONTROLLER_HPP_
 
@@ -26,8 +25,8 @@
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/loaned_state_interface.hpp"
 #include "nav_msgs/msg/odometry.hpp"
-#include "realtime_tools/realtime_thread_safe_box.hpp"
 #include "realtime_tools/realtime_publisher.hpp"
+#include "realtime_tools/realtime_thread_safe_box.hpp"
 #include "swerve_drive_controller/kinematics.hpp"
 #include "swerve_drive_controller/odometry.hpp"
 #include "swerve_drive_controller/swerve_drive_controller_parameters.hpp"
@@ -58,12 +57,10 @@ public:
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
 
 protected:
-  std::shared_ptr<
-    realtime_tools::RealtimePublisher<nav_msgs::msg::Odometry>>
+  std::shared_ptr<realtime_tools::RealtimePublisher<nav_msgs::msg::Odometry>>
   get_realtime_odometry_publisher() const;
 
-  std::shared_ptr<
-    realtime_tools::RealtimePublisher<tf2_msgs::msg::TFMessage>>
+  std::shared_ptr<realtime_tools::RealtimePublisher<tf2_msgs::msg::TFMessage>>
   get_realtime_tf_publisher() const;
 
 private:
@@ -78,11 +75,9 @@ private:
   };
 
   controller_interface::CallbackReturn configure_module(
-    const std::string & drive_joint_name,
-    const std::string & steering_joint_name);
+    const std::string & drive_joint_name, const std::string & steering_joint_name);
 
-  void velocity_command_callback(
-    const geometry_msgs::msg::TwistStamped::SharedPtr message);
+  void velocity_command_callback(const geometry_msgs::msg::TwistStamped::SharedPtr message);
 
   void halt();
 
@@ -93,27 +88,22 @@ private:
 
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odometry_publisher_;
 
-  std::shared_ptr<
-    realtime_tools::RealtimePublisher<nav_msgs::msg::Odometry>>
-  realtime_odometry_publisher_;
+  std::shared_ptr<realtime_tools::RealtimePublisher<nav_msgs::msg::Odometry>>
+    realtime_odometry_publisher_;
 
   rclcpp::Publisher<tf2_msgs::msg::TFMessage>::SharedPtr tf_publisher_;
 
-  std::shared_ptr<
-    realtime_tools::RealtimePublisher<tf2_msgs::msg::TFMessage>>
-  realtime_tf_publisher_;
+  std::shared_ptr<realtime_tools::RealtimePublisher<tf2_msgs::msg::TFMessage>>
+    realtime_tf_publisher_;
 
-  rclcpp::Duration publish_period_ =
-    rclcpp::Duration::from_nanoseconds(0);
+  rclcpp::Duration publish_period_ = rclcpp::Duration::from_nanoseconds(0);
 
-  rclcpp::Time previous_publish_timestamp_{
-    0, 0, RCL_CLOCK_UNINITIALIZED};
+  rclcpp::Time previous_publish_timestamp_{0, 0, RCL_CLOCK_UNINITIALIZED};
 
-  rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr
-    velocity_command_subscriber_;
+  rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr velocity_command_subscriber_;
 
-  realtime_tools::RealtimeThreadSafeBox<
-    std::optional<geometry_msgs::msg::TwistStamped>> received_velocity_message_;
+  realtime_tools::RealtimeThreadSafeBox<std::optional<geometry_msgs::msg::TwistStamped>>
+    received_velocity_message_;
   std::optional<geometry_msgs::msg::TwistStamped> command_message_;
 
   bool subscriber_is_active_ = false;

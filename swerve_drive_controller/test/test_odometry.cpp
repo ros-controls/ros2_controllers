@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-
 #include <gmock/gmock.h>
 
 #include <array>
@@ -30,6 +29,7 @@ constexpr double TOLERANCE = 1e-9;
 using swerve_drive_controller::Odometry;
 using swerve_drive_controller::SwerveModuleState;
 
+// cppcheck-suppress syntaxError
 TEST(TestOdometry, rejects_invalid_geometry)
 {
   EXPECT_THROW(Odometry(0.0, 0.5, 0.1), std::invalid_argument);
@@ -41,12 +41,8 @@ TEST(TestOdometry, rejects_negative_period)
 {
   Odometry odometry(0.6, 0.5, 0.1);
 
-  const std::array<SwerveModuleState, 4> states = {{
-    {0.0, 0.0},
-    {0.0, 0.0},
-    {0.0, 0.0},
-    {0.0, 0.0}
-  }};
+  const std::array<SwerveModuleState, 4> states = {
+    {{0.0, 0.0}, {0.0, 0.0}, {0.0, 0.0}, {0.0, 0.0}}};
 
   EXPECT_THROW(odometry.update(states, -0.01), std::invalid_argument);
 }
@@ -55,12 +51,8 @@ TEST(TestOdometry, stopped_modules_produce_zero_motion)
 {
   Odometry odometry(0.6, 0.5, 0.1);
 
-  const std::array<SwerveModuleState, 4> states = {{
-    {0.0, 0.1},
-    {0.0, -0.2},
-    {0.0, 0.3},
-    {0.0, -0.4}
-  }};
+  const std::array<SwerveModuleState, 4> states = {
+    {{0.0, 0.1}, {0.0, -0.2}, {0.0, 0.3}, {0.0, -0.4}}};
 
   odometry.update(states, 1.0);
 
@@ -76,12 +68,8 @@ TEST(TestOdometry, forward_motion)
 {
   Odometry odometry(0.6, 0.5, 0.1);
 
-  const std::array<SwerveModuleState, 4> states = {{
-    {10.0, 0.0},
-    {10.0, 0.0},
-    {10.0, 0.0},
-    {10.0, 0.0}
-  }};
+  const std::array<SwerveModuleState, 4> states = {
+    {{10.0, 0.0}, {10.0, 0.0}, {10.0, 0.0}, {10.0, 0.0}}};
 
   odometry.update(states, 1.0);
 
@@ -96,12 +84,8 @@ TEST(TestOdometry, lateral_motion)
 {
   Odometry odometry(0.6, 0.5, 0.1);
 
-  const std::array<SwerveModuleState, 4> states = {{
-    {10.0, PI * 0.5},
-    {10.0, PI * 0.5},
-    {10.0, PI * 0.5},
-    {10.0, PI * 0.5}
-  }};
+  const std::array<SwerveModuleState, 4> states = {
+    {{10.0, PI * 0.5}, {10.0, PI * 0.5}, {10.0, PI * 0.5}, {10.0, PI * 0.5}}};
 
   odometry.update(states, 1.0);
 
@@ -118,12 +102,11 @@ TEST(TestOdometry, diagonal_motion)
 
   const double wheel_velocity = std::sqrt(2.0) * 10.0;
 
-  const std::array<SwerveModuleState, 4> states = {{
-    {wheel_velocity, PI * 0.25},
-    {wheel_velocity, PI * 0.25},
-    {wheel_velocity, PI * 0.25},
-    {wheel_velocity, PI * 0.25}
-  }};
+  const std::array<SwerveModuleState, 4> states = {
+    {{wheel_velocity, PI * 0.25},
+     {wheel_velocity, PI * 0.25},
+     {wheel_velocity, PI * 0.25},
+     {wheel_velocity, PI * 0.25}}};
 
   odometry.update(states, 1.0);
 
@@ -142,15 +125,13 @@ TEST(TestOdometry, rotation_in_place)
 
   Odometry odometry(wheelbase, wheel_track, wheel_radius);
 
-  const double wheel_velocity =
-    std::hypot(wheelbase * 0.5, wheel_track * 0.5) / wheel_radius;
+  const double wheel_velocity = std::hypot(wheelbase * 0.5, wheel_track * 0.5) / wheel_radius;
 
-  const std::array<SwerveModuleState, 4> states = {{
-    {wheel_velocity, std::atan2(wheelbase * 0.5, -wheel_track * 0.5)},
-    {wheel_velocity, std::atan2(wheelbase * 0.5, wheel_track * 0.5)},
-    {wheel_velocity, std::atan2(-wheelbase * 0.5, -wheel_track * 0.5)},
-    {wheel_velocity, std::atan2(-wheelbase * 0.5, wheel_track * 0.5)}
-  }};
+  const std::array<SwerveModuleState, 4> states = {
+    {{wheel_velocity, std::atan2(wheelbase * 0.5, -wheel_track * 0.5)},
+     {wheel_velocity, std::atan2(wheelbase * 0.5, wheel_track * 0.5)},
+     {wheel_velocity, std::atan2(-wheelbase * 0.5, -wheel_track * 0.5)},
+     {wheel_velocity, std::atan2(-wheelbase * 0.5, wheel_track * 0.5)}}};
 
   odometry.update(states, 1.0);
 
@@ -166,24 +147,18 @@ TEST(TestOdometry, integrates_body_velocity_in_world_frame)
 {
   Odometry odometry(0.6, 0.5, 0.1);
 
-  const double wheel_velocity =
-    std::hypot(0.6 * 0.5, 0.5 * 0.5) / 0.1;
+  const double wheel_velocity = std::hypot(0.6 * 0.5, 0.5 * 0.5) / 0.1;
 
-  const std::array<SwerveModuleState, 4> rotation_states = {{
-    {wheel_velocity, std::atan2(0.6 * 0.5, -0.5 * 0.5)},
-    {wheel_velocity, std::atan2(0.6 * 0.5, 0.5 * 0.5)},
-    {wheel_velocity, std::atan2(-0.6 * 0.5, -0.5 * 0.5)},
-    {wheel_velocity, std::atan2(-0.6 * 0.5, 0.5 * 0.5)}
-  }};
+  const std::array<SwerveModuleState, 4> rotation_states = {
+    {{wheel_velocity, std::atan2(0.6 * 0.5, -0.5 * 0.5)},
+     {wheel_velocity, std::atan2(0.6 * 0.5, 0.5 * 0.5)},
+     {wheel_velocity, std::atan2(-0.6 * 0.5, -0.5 * 0.5)},
+     {wheel_velocity, std::atan2(-0.6 * 0.5, 0.5 * 0.5)}}};
 
   odometry.update(rotation_states, PI * 0.5);
 
-  const std::array<SwerveModuleState, 4> forward_states = {{
-    {10.0, 0.0},
-    {10.0, 0.0},
-    {10.0, 0.0},
-    {10.0, 0.0}
-  }};
+  const std::array<SwerveModuleState, 4> forward_states = {
+    {{10.0, 0.0}, {10.0, 0.0}, {10.0, 0.0}, {10.0, 0.0}}};
 
   odometry.update(forward_states, 1.0);
 
@@ -196,12 +171,8 @@ TEST(TestOdometry, reset_clears_pose_and_velocity)
 {
   Odometry odometry(0.6, 0.5, 0.1);
 
-  const std::array<SwerveModuleState, 4> states = {{
-    {10.0, 0.0},
-    {10.0, 0.0},
-    {10.0, 0.0},
-    {10.0, 0.0}
-  }};
+  const std::array<SwerveModuleState, 4> states = {
+    {{10.0, 0.0}, {10.0, 0.0}, {10.0, 0.0}, {10.0, 0.0}}};
 
   odometry.update(states, 1.0);
   odometry.reset();

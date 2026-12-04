@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-
 #include <gmock/gmock.h>
 
 #include <memory>
@@ -33,15 +32,11 @@ TEST(TestLoadSwerveDriveController, load_controller)
   const std::string test_file_path =
     std::string(TEST_FILES_DIRECTORY) + "/config/test_swerve_drive_controller.yaml";
 
-  controller_manager.set_parameter(
-    {"test_swerve_drive_controller.params_file", test_file_path});
+  controller_manager.set_parameter({"test_swerve_drive_controller.params_file", test_file_path});
   controller_manager.set_parameter(
     {"test_swerve_drive_controller.type", "swerve_drive_controller/SwerveDriveController"});
 
-
-  ASSERT_NE(
-    controller_manager.load_controller("test_swerve_drive_controller"),
-    nullptr);
+  ASSERT_NE(controller_manager.load_controller("test_swerve_drive_controller"), nullptr);
 }
 
 int main(int argc, char ** argv)

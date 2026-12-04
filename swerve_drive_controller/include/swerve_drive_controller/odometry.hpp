@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-
 #ifndef SWERVE_DRIVE_CONTROLLER__ODOMETRY_HPP_
 #define SWERVE_DRIVE_CONTROLLER__ODOMETRY_HPP_
 
@@ -37,9 +36,7 @@ public:
 
   void reset();
 
-  void update(
-    const std::array<SwerveModuleState, MODULE_COUNT> & module_states,
-    double period);
+  void update(const std::array<SwerveModuleState, MODULE_COUNT> & module_states, double period);
 
   double x() const;
   double y() const;

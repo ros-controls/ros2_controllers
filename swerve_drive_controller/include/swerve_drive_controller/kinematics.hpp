@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-
 #ifndef SWERVE_DRIVE_CONTROLLER__KINEMATICS_HPP_
 #define SWERVE_DRIVE_CONTROLLER__KINEMATICS_HPP_
 
@@ -36,18 +35,14 @@ public:
   Kinematics(double wheelbase, double wheel_track, double wheel_radius);
 
   std::array<SwerveModuleCommand, MODULE_COUNT> calculate(
-    double linear_x,
-    double linear_y,
-    double angular_z,
+    double linear_x, double linear_y, double angular_z,
     const std::array<double, MODULE_COUNT> & current_steering_positions) const;
 
 private:
   static double normalize_angle(double angle);
 
   static SwerveModuleCommand optimize(
-    double drive_velocity,
-    double steering_position,
-    double current_steering_position);
+    double drive_velocity, double steering_position, double current_steering_position);
 
   double wheelbase_;
   double wheel_track_;
