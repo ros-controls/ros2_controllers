@@ -266,6 +266,8 @@ TEST_F(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset)
      rclcpp::Parameter("rotation_offset.yaw", M_PI_2)});
 
   ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  // export before update, as the controller manager does, so the test checks the retained handles
+  const auto exported_state_interfaces = imu_broadcaster_->export_state_interfaces();
   ASSERT_TRUE(activate_succeeds(imu_broadcaster_));
 
   sensor_msgs::msg::Imu imu_msg;
@@ -298,7 +300,6 @@ TEST_F(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset)
   }
 
   // Check the exported state interfaces
-  const auto exported_state_interfaces = imu_broadcaster_->export_state_interfaces();
   ASSERT_EQ(exported_state_interfaces.size(), 10u);
   const std::string controller_name = imu_broadcaster_->get_node()->get_name();
   ASSERT_EQ(

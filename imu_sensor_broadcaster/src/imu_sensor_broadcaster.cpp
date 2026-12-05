@@ -18,8 +18,10 @@
 
 #include "imu_sensor_broadcaster/imu_sensor_broadcaster.hpp"
 
+#include <array>
 #include <memory>
 #include <string>
+#include <tuple>
 
 #include "imu_sensor_broadcaster/imu_transform.hpp"
 
@@ -126,6 +128,19 @@ controller_interface::return_type IMUSensorBroadcaster::update_and_write_command
   sensor_msgs::msg::Imu input_imu{state_message_};
   imu_sensor_->get_values_as_message(input_imu);
   do_transform(state_message_, input_imu, r_);
+
+  // same order as in on_export_state_interfaces_list()
+  const std::array<double, 10> exported_values = {
+    {state_message_.orientation.x, state_message_.orientation.y, state_message_.orientation.z,
+     state_message_.orientation.w, state_message_.angular_velocity.x,
+     state_message_.angular_velocity.y, state_message_.angular_velocity.z,
+     state_message_.linear_acceleration.x, state_message_.linear_acceleration.y,
+     state_message_.linear_acceleration.z}};
+  for (size_t i = 0; i < ordered_exported_state_interfaces_.size(); ++i)
+  {
+    // a failed (non-blocking) write keeps the old value for one cycle, acceptable for a broadcaster
+    std::ignore = ordered_exported_state_interfaces_[i]->set_value(exported_values[i]);
+  }
 
   if (realtime_publisher_)
   {
