@@ -45,8 +45,12 @@ class CartesianTrajectory;
  * trajectory. The joint trajectory is handed to JTC, whose update loop executes it unchanged.
  *
  * IK runs once per incoming message in the (non-RT) subscription callback, so the real-time loop
- * stays pure JTC. The ``joints`` parameter names the real robot joints; the kinematics plugin
- * (kinematics_interface, KDL by default) provides the forward kinematics and Jacobian.
+ * stays pure JTC.
+ *
+ * The controller is chainable like JTC. In chained mode it takes the joint references of the
+ * preceding controller and ignores ``~/cartesian_reference``. The ``joints`` parameter names the
+ * real robot joints; the kinematics plugin (kinematics_interface, KDL by default) provides the
+ * forward kinematics and Jacobian.
  */
 class CartesianTrajectoryController : public joint_trajectory_controller::JointTrajectoryController
 {
