@@ -189,6 +189,12 @@ public:
     return default_tolerances_;
   }
 
+  /// Tolerances update() checked against in its last cycle (only read while update() is idle)
+  joint_trajectory_controller::SegmentTolerances get_applied_tolerances() const
+  {
+    return active_tol_;
+  }
+
   bool has_active_traj() const { return has_active_trajectory(); }
 
   bool has_trivial_traj() const

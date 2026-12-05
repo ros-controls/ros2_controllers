@@ -393,7 +393,17 @@ controller_interface::return_type JointTrajectoryController::update(
       bool outside_goal_tolerance = false;
       bool within_goal_time = true;
       const bool before_last_point = end_segment_itr != current_trajectory_->end();
-      rt_goal_tolerances_.try_get([&](const SegmentTolerances & tol) { active_tol_ = tol; });
+      // Goal tolerances are scoped to the action goal that owns the trajectory. Otherwise (topic
+      // commands, after a goal finished, after activation) apply the configured defaults, which
+      // this RT thread owns and refreshes on parameter updates.
+      if (rt_active_goal_local_ || rt_has_pending_goal_)
+      {
+        rt_goal_tolerances_.try_get([&](const SegmentTolerances & tol) { active_tol_ = tol; });
+      }
+      else
+      {
+        active_tol_ = default_tolerances_;
+      }
 
       // have we reached the end, are not holding position, and is a timeout configured?
       // Check independently of other tolerances
@@ -1599,6 +1609,13 @@ void JointTrajectoryController::goal_accepted_callback(
   // Update new trajectory
   {
     preempt_active_goal();
+
+    // Publish the goal's tolerances before its trajectory, so update() never runs the new
+    // trajectory against the previous goal's tolerances.
+    auto logger = get_node()->get_logger();
+    rt_goal_tolerances_.set(get_segment_tolerances(
+      logger, default_tolerances_, *(goal_handle->get_goal()), params_.joints));
+
     auto traj_msg =
       std::make_shared<trajectory_msgs::msg::JointTrajectory>(goal_handle->get_goal()->trajectory);
 
@@ -1616,11 +1633,6 @@ void JointTrajectoryController::goal_accepted_callback(
     std::make_shared<RealtimeGoalHandle>(goal_handle, nullptr, feedback);
   rt_goal->execute();
   rt_active_goal_.set([&](auto & goal) { goal = rt_goal; });
-
-  // Update tolerances if specified in the goal
-  auto logger = this->get_node()->get_logger();
-  rt_goal_tolerances_.set(get_segment_tolerances(
-    logger, default_tolerances_, *(goal_handle->get_goal()), params_.joints));
 
   // Set smartpointer to expire for create_wall_timer to delete previous entry from timer list
   goal_handle_timer_.reset();
