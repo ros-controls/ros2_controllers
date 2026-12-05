@@ -14,9 +14,16 @@
 
 """Unit tests for how the plugin handles unknown or outdated controller lists."""
 
+import os
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from python_qt_binding import loadUi
+from python_qt_binding.QtCore import QEvent, Qt
+from python_qt_binding.QtWidgets import QApplication, QFormLayout, QWidget
+
+from rqt_joint_trajectory_controller import double_editor as double_editor_module
 from rqt_joint_trajectory_controller import joint_trajectory_controller as jtc_module
 
 JointTrajectoryController = jtc_module.JointTrajectoryController
@@ -175,6 +182,7 @@ def test_load_jtc_logs_joint_name_if_widget_creation_fails(monkeypatch):
         _widget=SimpleNamespace(joint_group=Mock()),
         _node=Mock(),
         _on_jtc_enabled=Mock(),
+        _update_tab_order=Mock(),
         _state_cb=Mock(),
         _on_joint_state_change=Mock(),
         jointStateChanged=Mock(),
@@ -203,3 +211,87 @@ def test_update_cmd_cb_stops_on_any_shutdown_context_error(monkeypatch):
     JointTrajectoryController._update_cmd_cb(plugin)
 
     plugin._update_cmd_timer.stop.assert_called_once()
+
+
+def _tab_focus_chain(start):
+    chain = []
+    cur = start
+    while cur not in chain:
+        chain.append(cur)
+        cur = cur.nextInFocusChain()
+    return [
+        w
+        for w in chain
+        if (w.focusPolicy() & Qt.FocusPolicy.TabFocus) and w.objectName() != "qt_spinbox_lineedit"
+    ]
+
+
+def test_tab_order_follows_top_to_bottom_layout(monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+
+    pkg_dir = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(
+        double_editor_module, "get_package_share_directory", lambda _: str(pkg_dir)
+    )
+
+    widget = QWidget()
+    loadUi(str(pkg_dir / "resource" / "joint_trajectory_controller.ui"), widget)
+    speed = double_editor_module.DoubleEditor(1.0, 100.0)
+    widget.speed_scaling_layout.addWidget(speed)
+
+    plugin = SimpleNamespace(_widget=widget, _speed_scaling_widget=speed)
+    plugin._joint_widgets = lambda: JointTrajectoryController._joint_widgets(plugin)
+
+    JointTrajectoryController._update_tab_order(plugin)
+    assert _tab_focus_chain(widget.cm_combo) == [
+        widget.cm_combo,
+        widget.jtc_combo,
+        widget.enable_button,
+        speed.slider,
+        speed.spin_box,
+    ]
+
+    layout = QFormLayout()
+    widget.joint_group.setLayout(layout)
+    j1 = double_editor_module.DoubleEditor(-1.0, 1.0)
+    j2 = double_editor_module.DoubleEditor(-1.0, 1.0)
+    layout.addRow("joint1", j1)
+    layout.addRow("joint2", j2)
+    JointTrajectoryController._update_tab_order(plugin)
+    assert _tab_focus_chain(widget.cm_combo) == [
+        widget.cm_combo,
+        widget.jtc_combo,
+        widget.enable_button,
+        j1.slider,
+        j1.spin_box,
+        j2.slider,
+        j2.spin_box,
+        speed.slider,
+        speed.spin_box,
+    ]
+
+    while layout.count():
+        layout.takeAt(0).widget().deleteLater()
+    QWidget().setLayout(layout)
+    layout = QFormLayout()
+    widget.joint_group.setLayout(layout)
+    app.processEvents()
+    j3 = double_editor_module.DoubleEditor(-1.0, 1.0)
+    layout.addRow("joint3", j3)
+    JointTrajectoryController._update_tab_order(plugin)
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+    assert _tab_focus_chain(widget.cm_combo) == [
+        widget.cm_combo,
+        widget.jtc_combo,
+        widget.enable_button,
+        j3.slider,
+        j3.spin_box,
+        speed.slider,
+        speed.spin_box,
+    ]
+
+    widget.deleteLater()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
