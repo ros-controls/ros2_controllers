@@ -2,6 +2,9 @@
 Changelog for package cartesian_trajectory_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+
 6.11.0 (2026-11-30)
 -------------------
 * cartesian_trajectory_controller: accept joints in any order (`#2762 <https://github.com/ros-controls/ros2_controllers/issues/2762>`_)

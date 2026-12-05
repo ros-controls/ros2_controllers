@@ -2,6 +2,11 @@
 Changelog for package imu_sensor_broadcaster
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Update exported state interfaces of IMU and force/torque broadcasters every cycle (`#2830 <https://github.com/ros-controls/ros2_controllers/issues/2830>`_)
+* Contributors: Christoph Fröhlich
+
 6.11.0 (2026-11-30)
 -------------------
 
