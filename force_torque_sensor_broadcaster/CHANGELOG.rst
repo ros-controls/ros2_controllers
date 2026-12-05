@@ -2,8 +2,8 @@
 Changelog for package force_torque_sensor_broadcaster
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+6.11.1 (2026-12-05)
+-------------------
 * Update exported state interfaces of IMU and force/torque broadcasters every cycle (`#2830 <https://github.com/ros-controls/ros2_controllers/issues/2830>`_)
 * Contributors: Christoph Fröhlich
 

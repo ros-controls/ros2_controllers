@@ -2,8 +2,8 @@
 Changelog for package joint_trajectory_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+6.11.1 (2026-12-05)
+-------------------
 * Fix -Wbraced-scalar-init in test_trajectory.cpp (`#2820 <https://github.com/ros-controls/ros2_controllers/issues/2820>`_)
 * Contributors: Kaushik Gunasekaren
 
