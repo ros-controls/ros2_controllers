@@ -46,11 +46,6 @@ from .update_combo import update_combo
 # - Could users confuse the enable/disable button with controller start/stop
 #   (in a controller manager sense)?
 # - Better decoupling between model and view
-# - Tab order is wrong. For the record, this did not work:
-#   QWidget.setTabOrder(self._widget.controller_group,
-#                       self._widget.joint_group)
-#   QWidget.setTabOrder(self._widget.joint_group,
-#                       self._widget.speed_scaling_group)
 
 # NOTE:
 # Controller enable/disable icons are in the public domain, and available here:
@@ -135,6 +130,7 @@ class JointTrajectoryController(Plugin):
         speed_scaling.setEnabled(False)
         self._widget.speed_scaling_layout.addWidget(speed_scaling)
         self._speed_scaling_widget = speed_scaling
+        self._update_tab_order()
         speed_scaling.valueChanged.connect(self._on_speed_scaling_change)
         self._on_speed_scaling_change(speed_scaling.value())
 
@@ -411,6 +407,8 @@ class JointTrajectoryController(Plugin):
             # Stop at the first failure so widgets stay index-aligned with self._joint_names
             self._node.get_logger().error(f"Cannot create the widget for joint '{name}': {e}")
 
+        self._update_tab_order()
+
         # Enter monitor mode (sending commands disabled)
         self._on_jtc_enabled(False)
 
@@ -454,6 +452,7 @@ class JointTrajectoryController(Plugin):
 
         # Enforce monitor mode (sending commands disabled)
         self._widget.enable_button.setChecked(False)
+        self._update_tab_order()
 
     def _running_jtc_info(self):
         from .utils import filter_by_type, filter_by_state
@@ -536,9 +535,20 @@ class JointTrajectoryController(Plugin):
     def _joint_widgets(self):  # TODO: Cache instead of compute every time?
         widgets = []
         layout = self._widget.joint_group.layout()
+        if layout is None:
+            return widgets
         for row_id in range(layout.rowCount()):
             widgets.append(layout.itemAt(row_id, QFormLayout.ItemRole.FieldRole).widget())
         return widgets
+
+    def _update_tab_order(self):
+        w = self._widget
+        tab_order = [w.cm_combo, w.jtc_combo, w.enable_button]
+        for joint_widget in self._joint_widgets():
+            tab_order.extend((joint_widget.slider, joint_widget.spin_box))
+        tab_order.extend((self._speed_scaling_widget.slider, self._speed_scaling_widget.spin_box))
+        for first, second in zip(tab_order, tab_order[1:]):
+            QWidget.setTabOrder(first, second)
 
 
 def _jtc_joint_names(jtc_info):
