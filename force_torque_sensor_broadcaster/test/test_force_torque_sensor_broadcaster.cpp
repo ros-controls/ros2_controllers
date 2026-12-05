@@ -300,6 +300,8 @@ TEST_F(ForceTorqueSensorBroadcasterTest, SensorName_Publish_Success_with_Offsets
   fts_broadcaster_->get_node()->set_parameter({"offset.torque.z", torque_offsets[2]});
 
   ASSERT_TRUE(configure_succeeds(fts_broadcaster_));
+  // export before update, as the controller manager does, so the test checks the retained handles
+  const auto exported_state_interfaces = fts_broadcaster_->export_state_interfaces();
   ASSERT_TRUE(activate_succeeds(fts_broadcaster_));
 
   geometry_msgs::msg::WrenchStamped wrench_msg;
@@ -315,7 +317,6 @@ TEST_F(ForceTorqueSensorBroadcasterTest, SensorName_Publish_Success_with_Offsets
   ASSERT_EQ(wrench_msg.wrench.torque.z, sensor_values_[5] + torque_offsets[2]);
 
   // Check the exported state interfaces
-  const auto exported_state_interfaces = fts_broadcaster_->export_state_interfaces();
   ASSERT_EQ(exported_state_interfaces.size(), 6u);
   const std::string controller_name = fts_broadcaster_->get_node()->get_name();
   ASSERT_EQ(
@@ -367,6 +368,8 @@ TEST_F(ForceTorqueSensorBroadcasterTest, SensorName_Publish_Success_with_Multipl
 
   // Configure & activate
   ASSERT_TRUE(configure_succeeds(fts_broadcaster_));
+  // export before update, as the controller manager does, so the test checks the retained handles
+  const auto exported_state_interfaces = fts_broadcaster_->export_state_interfaces();
   ASSERT_TRUE(activate_succeeds(fts_broadcaster_));
 
   // Publish & grab the message
@@ -386,7 +389,6 @@ TEST_F(ForceTorqueSensorBroadcasterTest, SensorName_Publish_Success_with_Multipl
   ASSERT_EQ(wrench_msg.wrench.torque.z, sensor_values_[5] * torque_multipliers[2]);
 
   // the exported state interfaces reflect the same scaled values
-  const auto exported_state_interfaces = fts_broadcaster_->export_state_interfaces();
   ASSERT_EQ(exported_state_interfaces.size(), 6u);
 
   const std::string controller_name = fts_broadcaster_->get_node()->get_name();
@@ -425,6 +427,8 @@ TEST_F(ForceTorqueSensorBroadcasterTest, InterfaceNames_Publish_Success)
   fts_broadcaster_->get_node()->set_parameter({"interface_names.torque.z", "fts_sensor/torque.z"});
 
   ASSERT_TRUE(configure_succeeds(fts_broadcaster_));
+  // export before update, as the controller manager does, so the test checks the retained handles
+  const auto exported_state_interfaces = fts_broadcaster_->export_state_interfaces();
   ASSERT_TRUE(activate_succeeds(fts_broadcaster_));
 
   geometry_msgs::msg::WrenchStamped wrench_msg;
@@ -440,7 +444,6 @@ TEST_F(ForceTorqueSensorBroadcasterTest, InterfaceNames_Publish_Success)
   ASSERT_EQ(wrench_msg.wrench.torque.z, sensor_values_[5]);
 
   // Check the exported state interfaces
-  const auto exported_state_interfaces = fts_broadcaster_->export_state_interfaces();
   ASSERT_EQ(exported_state_interfaces.size(), 2u);
   const std::string controller_name = fts_broadcaster_->get_node()->get_name();
   ASSERT_EQ(exported_state_interfaces[0]->get_name(), controller_name + "/fts_sensor/force.x");
@@ -466,6 +469,8 @@ TEST_F(ForceTorqueSensorBroadcasterTest, All_InterfaceNames_Publish_Success)
   fts_broadcaster_->get_node()->set_parameter({"interface_names.torque.z", "fts_sensor/torque.z"});
 
   ASSERT_TRUE(configure_succeeds(fts_broadcaster_));
+  // export before update, as the controller manager does, so the test checks the retained handles
+  const auto exported_state_interfaces = fts_broadcaster_->export_state_interfaces();
   ASSERT_TRUE(activate_succeeds(fts_broadcaster_));
 
   geometry_msgs::msg::WrenchStamped wrench_msg;
@@ -481,7 +486,6 @@ TEST_F(ForceTorqueSensorBroadcasterTest, All_InterfaceNames_Publish_Success)
   ASSERT_EQ(wrench_msg.wrench.torque.z, sensor_values_[5]);
 
   // Check the exported state interfaces
-  const auto exported_state_interfaces = fts_broadcaster_->export_state_interfaces();
   ASSERT_EQ(exported_state_interfaces.size(), 6u);
   const std::string controller_name = fts_broadcaster_->get_node()->get_name();
   ASSERT_EQ(exported_state_interfaces[0]->get_name(), controller_name + "/fts_sensor/force.x");
