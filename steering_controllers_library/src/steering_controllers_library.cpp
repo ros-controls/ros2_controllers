@@ -631,14 +631,9 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
     {
       if (!command_interfaces_[i].set_value(traction_commands[i]))
       {
-<<<<<<< HEAD
         RCLCPP_WARN(
           logger, "Unable to set traction command at index %zu: value = %f", i,
           traction_commands[i]);
-        return controller_interface::return_type::OK;
-=======
-        RCLCPP_WARN(logger, "Unable to set traction command at index %zu: value = %f", i, value);
->>>>>>> d8bca99 (Fix halt safety: accumulate errors across all joints (#2468))
       }
     }
     for (size_t i = 0; i < params_.steering_joints_names.size(); i++)
