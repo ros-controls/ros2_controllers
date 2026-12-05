@@ -138,7 +138,6 @@ controller_interface::return_type IMUSensorBroadcaster::update_and_write_command
      state_message_.linear_acceleration.z}};
   for (size_t i = 0; i < ordered_exported_state_interfaces_.size(); ++i)
   {
-    // a failed (non-blocking) write keeps the old value for one cycle, acceptable for a broadcaster
     std::ignore = ordered_exported_state_interfaces_[i]->set_value(exported_values[i]);
   }
 

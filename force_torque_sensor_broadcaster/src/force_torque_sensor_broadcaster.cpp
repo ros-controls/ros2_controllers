@@ -195,7 +195,6 @@ controller_interface::return_type ForceTorqueSensorBroadcaster::update_and_write
      wrench_raw_.wrench.torque.x, wrench_raw_.wrench.torque.y, wrench_raw_.wrench.torque.z}};
   for (size_t i = 0; i < ordered_exported_state_interfaces_.size(); ++i)
   {
-    // a failed (non-blocking) write keeps the old value for one cycle, acceptable for a broadcaster
     std::ignore =
       ordered_exported_state_interfaces_[i]->set_value(wrench_values[exported_wrench_axes_[i]]);
   }
