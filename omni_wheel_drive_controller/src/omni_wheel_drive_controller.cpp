@@ -563,9 +563,10 @@ void OmniWheelDriveController::halt()
     set_command_error |=
       !wheel_handle.velocity.get().set_value(0.0, std::numeric_limits<unsigned int>::max());
   }
-  rclcpp::Logger logger = get_node()->get_logger();
-  RCLCPP_DEBUG_EXPRESSION(
-    logger, set_command_error, "Unable to set the command to one of the command handles!");
+  if (set_command_error)
+  {
+    RCLCPP_WARN(get_node()->get_logger(), "Unable to set halt command for one of the wheels.");
+  }
 }
 
 void OmniWheelDriveController::reset_buffers()
