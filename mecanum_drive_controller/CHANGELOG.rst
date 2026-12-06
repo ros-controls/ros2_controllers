@@ -2,6 +2,19 @@
 Changelog for package mecanum_drive_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.11.1 (2026-12-05)
+-------------------
+* Fix halt safety: accumulate errors across all joints (`#2468 <https://github.com/ros-controls/ros2_controllers/issues/2468>`_)
+* Contributors: Yuchen Fan
+
+6.11.0 (2026-11-30)
+-------------------
+
+6.10.1 (2026-11-04)
+-------------------
+* [mecanum_drive_controller] Setting command interfaces to 0 instead of NaN on deactivate (`#2578 <https://github.com/ros-controls/ros2_controllers/issues/2578>`_)
+* Contributors: nathandunk
+
 6.10.0 (2026-10-05)
 -------------------
 * Fix/mecanum zero all wheels (`#2624 <https://github.com/ros-controls/ros2_controllers/issues/2624>`_)

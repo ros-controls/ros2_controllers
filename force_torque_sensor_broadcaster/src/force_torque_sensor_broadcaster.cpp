@@ -18,9 +18,11 @@
 
 #include "force_torque_sensor_broadcaster/force_torque_sensor_broadcaster.hpp"
 
+#include <array>
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 
 #include "rclcpp/logging.hpp"
 
@@ -106,8 +108,14 @@ controller_interface::CallbackReturn ForceTorqueSensorBroadcaster::on_configure(
     "sensor_filter_chain", get_node()->get_node_logging_interface(),
     get_node()->get_node_parameters_interface());
 
+  if (!filter_chain_configured)
+  {
+    RCLCPP_ERROR(get_node()->get_logger(), "Failed to configure sensor filter chain.");
+    return CallbackReturn::ERROR;
+  }
+
   // Even on successful configure, if empty, the chain won't be used
-  has_filter_chain_ = filter_chain_configured && filter_chain_->get_length() > 0;
+  has_filter_chain_ = filter_chain_->get_length() > 0;
 
   RCLCPP_INFO_EXPRESSION(
     get_node()->get_logger(), has_filter_chain_, "Filter active with %zu filters!",
@@ -182,6 +190,15 @@ controller_interface::return_type ForceTorqueSensorBroadcaster::update_and_write
   this->apply_sensor_offset(params_, wrench_raw_);
   this->apply_sensor_multiplier(params_, wrench_raw_);
 
+  const std::array<double, 6> wrench_values = {
+    {wrench_raw_.wrench.force.x, wrench_raw_.wrench.force.y, wrench_raw_.wrench.force.z,
+     wrench_raw_.wrench.torque.x, wrench_raw_.wrench.torque.y, wrench_raw_.wrench.torque.z}};
+  for (size_t i = 0; i < ordered_exported_state_interfaces_.size(); ++i)
+  {
+    std::ignore =
+      ordered_exported_state_interfaces_[i]->set_value(wrench_values[exported_wrench_axes_[i]]);
+  }
+
   if (realtime_raw_publisher_)
   {
     realtime_raw_publisher_->try_publish(wrench_raw_);
@@ -211,6 +228,7 @@ std::vector<hardware_interface::StateInterface::SharedPtr>
 ForceTorqueSensorBroadcaster::on_export_state_interfaces_list()
 {
   std::vector<hardware_interface::StateInterface::SharedPtr> exported_state_interfaces;
+  exported_wrench_axes_.clear();
 
   std::vector<std::string> force_names(
     {params_.interface_names.force.x, params_.interface_names.force.y,
@@ -243,36 +261,42 @@ ForceTorqueSensorBroadcaster::on_export_state_interfaces_list()
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, force_names[0]);
     si->set_value(wrench_raw_.wrench.force.x);
     exported_state_interfaces.push_back(si);
+    exported_wrench_axes_.push_back(0);
   }
   if (!force_names[1].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, force_names[1]);
     si->set_value(wrench_raw_.wrench.force.y);
     exported_state_interfaces.push_back(si);
+    exported_wrench_axes_.push_back(1);
   }
   if (!force_names[2].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, force_names[2]);
     si->set_value(wrench_raw_.wrench.force.z);
     exported_state_interfaces.push_back(si);
+    exported_wrench_axes_.push_back(2);
   }
   if (!torque_names[0].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, torque_names[0]);
     si->set_value(wrench_raw_.wrench.torque.x);
     exported_state_interfaces.push_back(si);
+    exported_wrench_axes_.push_back(3);
   }
   if (!torque_names[1].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, torque_names[1]);
     si->set_value(wrench_raw_.wrench.torque.y);
     exported_state_interfaces.push_back(si);
+    exported_wrench_axes_.push_back(4);
   }
   if (!torque_names[2].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, torque_names[2]);
     si->set_value(wrench_raw_.wrench.torque.z);
     exported_state_interfaces.push_back(si);
+    exported_wrench_axes_.push_back(5);
   }
   return exported_state_interfaces;
 }

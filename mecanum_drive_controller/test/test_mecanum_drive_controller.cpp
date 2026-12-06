@@ -16,11 +16,16 @@
 
 #include "test_mecanum_drive_controller.hpp"
 
+#include <chrono>
 #include <cmath>
+#include <future>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <queue>
+#include <shared_mutex>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -303,6 +308,25 @@ TEST_F(MecanumDriveControllerTest, when_active_controller_is_deactivated_expect_
   ASSERT_TRUE(deactivate_succeeds(controller_));
 }
 
+TEST_F(MecanumDriveControllerTest, when_deactivated_expect_halt_retries_until_interface_is_free)
+{
+  SetUpController();
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  // Hold the lock longer than the default number of set_value() tries takes,
+  // halting must not give up and leave the wheel moving.
+  auto & cmd_itf = command_itfs_[controller_->get_front_right_wheel_index()];
+  std::unique_lock<std::shared_mutex> lock(cmd_itf->get_mutex());
+  std::thread deactivate_thread([this]() { EXPECT_TRUE(deactivate_succeeds(controller_)); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  lock.unlock();
+  deactivate_thread.join();
+
+  EXPECT_EQ(cmd_itf->get_optional().value(), 0.0);
+}
+
 TEST_F(
   MecanumDriveControllerTest,
   when_controller_is_reactivated_expect_cmd_itfs_not_set_and_update_success)
@@ -389,6 +413,81 @@ TEST_F(
   ASSERT_EQ(msg.reference_velocity.linear.x, 1.5);
   ASSERT_EQ(msg.back_left_wheel_velocity, 0.1);
   ASSERT_EQ(msg.back_right_wheel_velocity, 0.1);
+}
+
+TEST_F(MecanumDriveControllerTest, when_no_reference_expect_halt_in_update_does_not_block)
+{
+  SetUpController();
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  // Without a valid reference, update() halts the wheels. It runs in the realtime loop and retries
+  // in the next cycle anyway, so a locked interface must not block it.
+  auto & locked_itf = command_itfs_[controller_->get_front_right_wheel_index()];
+  std::unique_lock<std::shared_mutex> lock(locked_itf->get_mutex());
+  auto update_result = std::async(
+    std::launch::async,
+    [this]()
+    {
+      return controller_->update(
+        controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01));
+    });
+  const bool returned =
+    update_result.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+  lock.unlock();
+  EXPECT_TRUE(returned) << "update() blocked on a locked command interface";
+  ASSERT_EQ(update_result.get(), controller_interface::return_type::OK);
+
+  EXPECT_EQ(command_itfs_[controller_->get_front_left_wheel_index()]->get_optional().value(), 0.0);
+  EXPECT_EQ(command_itfs_[controller_->get_rear_right_wheel_index()]->get_optional().value(), 0.0);
+  EXPECT_EQ(command_itfs_[controller_->get_rear_left_wheel_index()]->get_optional().value(), 0.0);
+
+  // the next cycle halts the wheel whose interface was locked
+  ASSERT_EQ(
+    controller_->update(controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(locked_itf->get_optional().value(), 0.0);
+}
+
+TEST_F(
+  MecanumDriveControllerTest,
+  when_one_command_interface_write_fails_expect_other_interfaces_still_updated)
+{
+  SetUpController();
+
+  rclcpp::executors::MultiThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  publish_commands(controller_->get_node()->now());
+  controller_->wait_for_commands(executor);
+
+  // Lock one interface so set_value() on that interface returns false.
+  {
+    std::unique_lock<std::shared_mutex> failing_interface_lock(
+      command_itfs_[controller_->get_front_right_wheel_index()]->get_mutex());
+
+    // update() runs on another thread: try-locking a mutex the calling thread owns is undefined
+    auto update_result = std::async(
+      std::launch::async,
+      [this]()
+      {
+        return controller_->update(
+          controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01));
+      });
+    ASSERT_EQ(update_result.get(), controller_interface::return_type::OK);
+  }
+
+  EXPECT_EQ(command_itfs_[controller_->get_front_left_wheel_index()]->get_optional().value(), 3.0);
+  EXPECT_EQ(command_itfs_[controller_->get_rear_right_wheel_index()]->get_optional().value(), 3.0);
+  EXPECT_EQ(command_itfs_[controller_->get_rear_left_wheel_index()]->get_optional().value(), 3.0);
+
+  // This interface stayed unchanged because its write attempt failed.
+  EXPECT_EQ(
+    command_itfs_[controller_->get_front_right_wheel_index()]->get_optional().value(), 101.101);
 }
 
 // when too old msg is sent expect reference msg reset

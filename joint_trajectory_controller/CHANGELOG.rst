@@ -2,6 +2,23 @@
 Changelog for package joint_trajectory_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.11.1 (2026-12-05)
+-------------------
+* Fix -Wbraced-scalar-init in test_trajectory.cpp (`#2820 <https://github.com/ros-controls/ros2_controllers/issues/2820>`_)
+* Contributors: Kaushik Gunasekaren
+
+6.11.0 (2026-11-30)
+-------------------
+* [JTC] Anchor the cancel stop to the last command, and guard the hold against non-finite state (`#2587 <https://github.com/ros-controls/ros2_controllers/issues/2587>`_)
+* Contributors: Marq Rasmussen
+
+6.10.1 (2026-11-04)
+-------------------
+* Fix memory access crashes in joint trajectory controller (`#2705 <https://github.com/ros-controls/ros2_controllers/issues/2705>`_)
+* test(joint_trajectory_controller): fix feedback index boundary (`#2689 <https://github.com/ros-controls/ros2_controllers/issues/2689>`_)
+* [JTC] Clear ordered interfaces before re-ordering them in on_activate (`#2692 <https://github.com/ros-controls/ros2_controllers/issues/2692>`_)
+* Contributors: Luke Pitt, Thibault Poignonec, anwei
+
 6.10.0 (2026-10-05)
 -------------------
 * feat: migrate diff_drive_controller and joint_trajectory_controller to new RealtimePublisher constructor (`#2576 <https://github.com/ros-controls/ros2_controllers/issues/2576>`_)
