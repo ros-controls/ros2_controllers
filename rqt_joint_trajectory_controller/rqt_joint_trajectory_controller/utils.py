@@ -85,40 +85,51 @@ def get_controller_managers(node, namespace="/", initial_guess=None):
     if initial_guess is not None:
         ns_list = initial_guess[:]  # force copy
 
+    srv_list = node.get_service_names_and_types()
+
     # Get list of (potential) currently running controller managers
-    ns_list_curr = _sloppy_get_controller_managers(node, namespace)
+    ns_list_curr = _sloppy_get_controller_managers(node, namespace, srv_list)
 
     # Update initial guess:
     # 1. Remove entries not found in current list
     # 2. Add new untracked controller managers
     ns_list[:] = [ns for ns in ns_list if ns in ns_list_curr]
-    ns_list += [ns for ns in ns_list_curr if ns not in ns_list and is_controller_manager(node, ns)]
+    ns_list += [
+        ns
+        for ns in ns_list_curr
+        if ns not in ns_list and is_controller_manager(node, ns, srv_list)
+    ]
 
     return sorted(ns_list)
 
 
-def is_controller_manager(node, namespace):
+def is_controller_manager(node, namespace, srv_list=None):
     """
     Check if the input namespace exposes the controller_manager ROS interface.
 
-    This method has the overhead of several ROS master queries
-    (one per ROS API member).
+    Reuses C{srv_list} when provided so the caller performs at most one ROS
+    graph query instead of one per service.
 
     @param namespace: Namespace to check
     @type namespace: str
+    @param srv_list: Optional pre-fetched output of get_service_names_and_types()
+    @type srv_list: list or None
     @return: True if namespace exposes the controller_manager ROS interface
     @rtype: bool
     """
+    if srv_list is None:
+        srv_list = node.get_service_names_and_types()
+    srv_types = {name: types for name, types in srv_list}
     cm_ns = namespace
     if not cm_ns or cm_ns[-1] != "/":
         cm_ns += "/"
-    for srv_name in cm_services.keys():
-        if not _srv_exists(node, cm_ns + srv_name, cm_services[srv_name]):
+    for srv_name, expected_type in cm_services.items():
+        if expected_type not in srv_types.get(cm_ns + srv_name, ()):
             return False
     return True
 
 
-def _sloppy_get_controller_managers(node, namespace):
+def _sloppy_get_controller_managers(node, namespace, srv_list=None):
     """
     Get list of I{potential} active controller manager namespaces.
 
@@ -131,11 +142,14 @@ def _sloppy_get_controller_managers(node, namespace):
 
     @param namespace: Namespace where to look for controller managers.
     @type namespace: str
+    @param srv_list: Optional pre-fetched output of get_service_names_and_types()
+    @type srv_list: list or None
     @return: List of I{potential} active controller manager namespaces.
     @rtype: [str]
     """
     # refresh the list of controller managers we can find
-    srv_list = node.get_service_names_and_types()
+    if srv_list is None:
+        srv_list = node.get_service_names_and_types()
 
     ns_list = []
     for srv_info in srv_list:
@@ -149,28 +163,6 @@ def _sloppy_get_controller_managers(node, namespace):
                 ns = "/"
             ns_list.append(ns)
     return ns_list
-
-
-def _srv_exists(node, srv_name, srv_type):
-    """
-    Check if a ROS service of specific name and type exists.
-
-    This method has the overhead of one ROS master query.
-
-    @param srv_name: Fully qualified service name
-    @type srv_name:  str
-    @param srv_type: Service type
-    @type srv_type: str
-    """
-    if not srv_name or not srv_type:
-        return False
-
-    srv_list = node.get_service_names_and_types()
-    srv_info = [item for item in srv_list if item[0] == srv_name]
-    if len(srv_info) == 0:
-        return False
-    srv_obtained_type = srv_info[0][1][0]
-    return srv_type == srv_obtained_type
 
 
 ###############################################################################
