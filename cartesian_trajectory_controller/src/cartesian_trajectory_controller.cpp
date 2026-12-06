@@ -189,9 +189,9 @@ controller_interface::return_type CartesianTrajectoryController::update(
     [&](ActiveTrajectory & snapshot)
     {
       const auto active = current_trajectory_->get_trajectory_msg();
-      const bool moving =
-        active && active != stop_trajectory_ && active != hold_position_msg_ptr_ &&
-        current_trajectory_->is_sampled_already() && !rt_is_holding_;
+      const bool moving = active && active != stop_trajectory_ &&
+                          active != hold_position_msg_ptr_ &&
+                          current_trajectory_->is_sampled_already() && !rt_is_holding_;
       if (!moving)
       {
         if (snapshot.trajectory.has_trajectory_msg())
@@ -363,8 +363,7 @@ bool CartesianTrajectoryController::build_joint_trajectory(
   const CartesianTrajectory path(
     times, positions, orientations, initial_velocity, initial_angular_speed);
   // Zero and past stamps start immediately instead of skipping the beginning of the path.
-  joint_traj.header.stamp =
-    deferred_start ? msg.header.stamp : builtin_interfaces::msg::Time();
+  joint_traj.header.stamp = deferred_start ? msg.header.stamp : builtin_interfaces::msg::Time();
   if (!solve_ik_along_path(path, q_seed, joint_traj))
   {
     RCLCPP_WARN(get_node()->get_logger(), "Ignoring trajectory: inverse kinematics failed.");
