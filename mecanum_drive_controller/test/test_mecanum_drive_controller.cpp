@@ -933,23 +933,23 @@ TEST_F(MecanumDriveControllerTest, SideToSideAndRotationOdometryTest)
   // Setup reference interfaces for side to side motion
   auto side_to_side_motion = [this](double linear_y)
   {
-    std::ignore =
-      controller_->ordered_exported_reference_interfaces_[0]->set_value(0.0);  // linear x
-    std::ignore =
-      controller_->ordered_exported_reference_interfaces_[1]->set_value(linear_y);  // linear y
-    std::ignore =
-      controller_->ordered_exported_reference_interfaces_[2]->set_value(0.0);  // angular z
+    ASSERT_TRUE(
+      controller_->ordered_exported_reference_interfaces_[0]->set_value(0.0));  // linear x
+    ASSERT_TRUE(
+      controller_->ordered_exported_reference_interfaces_[1]->set_value(linear_y));  // linear y
+    ASSERT_TRUE(
+      controller_->ordered_exported_reference_interfaces_[2]->set_value(0.0));  // angular z
   };
 
   // Setup reference interfaces for rotation
   auto rotation_motion = [this](double rotation_velocity)
   {
-    std::ignore =
-      controller_->ordered_exported_reference_interfaces_[0]->set_value(0.0);  // linear x
-    std::ignore =
-      controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0);  // linear y
-    std::ignore = controller_->ordered_exported_reference_interfaces_[2]->set_value(
-      rotation_velocity);  // angular z
+    ASSERT_TRUE(
+      controller_->ordered_exported_reference_interfaces_[0]->set_value(0.0));  // linear x
+    ASSERT_TRUE(
+      controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0));  // linear y
+    ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[2]->set_value(
+      rotation_velocity));  // angular z
   };
 
   const double update_rate = 50.0;  // 50 Hz
@@ -1034,12 +1034,10 @@ TEST_F(MecanumDriveControllerTest, odometry_set_service)
 
   auto move_robot = [&](double vx, double vy, double wz)
   {
-    std::ignore =
-      controller_->ordered_exported_reference_interfaces_[0]->set_value(vx);  // linear x
-    std::ignore =
-      controller_->ordered_exported_reference_interfaces_[1]->set_value(vy);  // linear y
-    std::ignore =
-      controller_->ordered_exported_reference_interfaces_[2]->set_value(wz);  // angular z
+    ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(vx));  // linear x
+    ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(vy));  // linear y
+    ASSERT_TRUE(
+      controller_->ordered_exported_reference_interfaces_[2]->set_value(wz));  // angular z
 
     ASSERT_EQ(controller_->update(test_time, period), controller_interface::return_type::OK);
     test_time += period;
