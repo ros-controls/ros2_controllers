@@ -1911,7 +1911,8 @@ TEST_P(
 
 /**
  * @brief A partial goal is REJECTED when a joint left out of it has no position to hold at
- * (its command and its state are both NaN), instead of being executed with short points.
+ * (never commanded, and its state is NaN), instead of being executed with short points.
+ * Activation refuses such a joint, so the test sets it up after activation.
  */
 TEST_P(
   TrajectoryControllerTestParameterized,
@@ -1920,13 +1921,11 @@ TEST_P(
   rclcpp::Parameter partial_joints_parameters("allow_partial_joints_goal", true);
 
   rclcpp::executors::SingleThreadedExecutor executor;
-  // joint 3 has never had a position: command AND state (mirrored, not separate) are NaN
-  std::vector<double> initial_pos_joints = INITIAL_POS_JOINTS;
-  initial_pos_joints[2] = std::numeric_limits<double>::quiet_NaN();
-  SetUpAndActivateTrajectoryController(
-    executor, {partial_joints_parameters}, false, 0.0, 1.0, initial_pos_joints);
-  ASSERT_TRUE(std::isnan(pos_cmd_interfaces_[2]->get_optional().value()));
-  ASSERT_TRUE(std::isnan(pos_state_interfaces_[2]->get_optional().value()));
+  SetUpAndActivateTrajectoryController(executor, {partial_joints_parameters});
+
+  // joint 3 has no position: never commanded, and its state reads NaN
+  traj_controller_->set_last_commanded_position(2, std::numeric_limits<double>::quiet_NaN());
+  std::ignore = pos_state_interfaces_[2]->set_value(std::numeric_limits<double>::quiet_NaN());
 
   const double dt = 0.25;
   trajectory_msgs::msg::JointTrajectory traj_msg;
@@ -1944,25 +1943,22 @@ TEST_P(
   if (traj_controller_->has_position_command_interface())
   {
     EXPECT_NEAR(
-      initial_pos_joints[0], pos_cmd_interfaces_[0]->get_optional().value(), COMMON_THRESHOLD)
+      INITIAL_POS_JOINTS[0], pos_cmd_interfaces_[0]->get_optional().value(), COMMON_THRESHOLD)
       << "Joint 1 must not move on a rejected partial goal";
     EXPECT_NEAR(
-      initial_pos_joints[1], pos_cmd_interfaces_[1]->get_optional().value(), COMMON_THRESHOLD)
+      INITIAL_POS_JOINTS[1], pos_cmd_interfaces_[1]->get_optional().value(), COMMON_THRESHOLD)
       << "Joint 2 must not move on a rejected partial goal";
   }
-  const auto reference = traj_controller_->get_state_reference();
-  ASSERT_EQ(joint_names_.size(), reference.positions.size());
-  EXPECT_NEAR(initial_pos_joints[0], reference.positions[0], COMMON_THRESHOLD);
-  EXPECT_NEAR(initial_pos_joints[1], reference.positions[1], COMMON_THRESHOLD);
+  // joint 3 has no finite position, so no hold can be built either: nothing is installed
+  EXPECT_FALSE(traj_controller_->has_active_traj());
 
   executor.cancel();
 }
 
 /**
  * @brief A joint left out of a partial goal, never commanded by this controller, holds at the
- * position its state interface reports in the update that picks the goal up. Here the state was
- * NaN at activation and only becomes valid before that first update: a state read one cycle
- * late would still be NaN and reject the goal.
+ * position its state interface reports in the update that picks the goal up. The state changes
+ * between activation and that update: a state read one cycle late would hold the stale one.
  */
 TEST_P(
   TrajectoryControllerTestParameterized,
@@ -1971,14 +1967,12 @@ TEST_P(
   rclcpp::Parameter partial_joints_parameters("allow_partial_joints_goal", true);
 
   rclcpp::executors::SingleThreadedExecutor executor;
-  std::vector<double> initial_pos_joints = INITIAL_POS_JOINTS;
-  initial_pos_joints[2] = std::numeric_limits<double>::quiet_NaN();
-  SetUpAndActivateTrajectoryController(
-    executor, {partial_joints_parameters}, false, 0.0, 1.0, initial_pos_joints);
-  ASSERT_TRUE(std::isnan(pos_state_interfaces_[2]->get_optional().value()));
+  SetUpAndActivateTrajectoryController(executor, {partial_joints_parameters});
 
-  // the hardware reports joint 3's position only after activation
+  // joint 3 was never commanded, and moves after activation
+  traj_controller_->set_last_commanded_position(2, std::numeric_limits<double>::quiet_NaN());
   const double joint3_state = 1.5;
+  ASSERT_GT(std::abs(joint3_state - INITIAL_POS_JOINTS[2]), COMMON_THRESHOLD);
   std::ignore = pos_state_interfaces_[2]->set_value(joint3_state);
 
   const double dt = 0.25;
@@ -1996,7 +1990,7 @@ TEST_P(
   const auto reference = traj_controller_->get_state_reference();
   ASSERT_EQ(joint_names_.size(), reference.positions.size());
   EXPECT_NEAR(joint3_state, reference.positions[2], COMMON_THRESHOLD)
-    << "Joint 3 must be held at the position its state reports";
+    << "Joint 3 must be held at the position its state reports in this cycle";
   // the goal was executed, not rejected
   EXPECT_NEAR(traj_msg.points[0].positions[1], reference.positions[0], COMMON_THRESHOLD);
   EXPECT_NEAR(traj_msg.points[0].positions[0], reference.positions[1], COMMON_THRESHOLD);
