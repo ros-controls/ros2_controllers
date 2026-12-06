@@ -174,6 +174,47 @@ controller_interface::CallbackReturn CartesianTrajectoryController::on_configure
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
+controller_interface::CallbackReturn CartesianTrajectoryController::on_activate(
+  const rclcpp_lifecycle::State & previous_state)
+{
+  active_trajectory_.set(ActiveTrajectory{});
+  return JointTrajectoryController::on_activate(previous_state);
+}
+
+controller_interface::return_type CartesianTrajectoryController::update(
+  const rclcpp::Time & time, const rclcpp::Duration & period)
+{
+  const auto result = JointTrajectoryController::update(time, period);
+  active_trajectory_.try_set(
+    [&](ActiveTrajectory & snapshot)
+    {
+      const auto active = current_trajectory_->get_trajectory_msg();
+      const bool moving = active && active != stop_trajectory_ &&
+                          active != hold_position_msg_ptr_ &&
+                          current_trajectory_->is_sampled_already() && !rt_is_holding_;
+      if (!moving)
+      {
+        if (snapshot.trajectory.has_trajectory_msg())
+        {
+          snapshot.trajectory = joint_trajectory_controller::Trajectory();
+        }
+        return;
+      }
+
+      // The Cartesian path supplies positions and efforts at every knot, so JTC's
+      // sampler does not fill in any missing fields in these shared waypoints.
+      if (snapshot.trajectory.get_trajectory_msg() != active)
+      {
+        snapshot.trajectory = *current_trajectory_;
+      }
+      snapshot.update_time = time;
+      snapshot.playback_time = traj_time_;
+      snapshot.scaling_factor = scaling_factor_.load();
+      snapshot.can_blend = params_.allow_trajectory_replacement;
+    });
+  return result;
+}
+
 void CartesianTrajectoryController::reference_callback(
   std::shared_ptr<trajectory_msgs::msg::MultiDOFJointTrajectory> msg)
 {
@@ -183,11 +224,35 @@ void CartesianTrajectoryController::reference_callback(
   }
 
   auto joint_traj = std::make_shared<trajectory_msgs::msg::JointTrajectory>();
-  if (!build_joint_trajectory(*msg, *joint_traj) || !validate_trajectory_msg(*joint_traj))
+  if (!build_joint_trajectory(*msg, *joint_traj))
   {
     return;
   }
 
+  const auto now = get_node()->now();
+  const rclcpp::Time start(joint_traj->header.stamp, now.get_clock_type());
+  if (start.nanoseconds() != 0 && start <= now)
+  {
+    RCLCPP_WARN(get_node()->get_logger(), "Ignoring trajectory: planned start has passed.");
+    return;
+  }
+  const auto active = active_trajectory_.get();
+  if (active.trajectory.has_trajectory_msg() && active.can_blend)
+  {
+    // JTC inserts a bridge at the actual handover. The knot used for computing the
+    // Cartesian path would obscure the bridge if it were sent at the same time.
+    joint_traj->points.erase(joint_traj->points.begin());
+  }
+  if (!validate_trajectory_msg(*joint_traj))
+  {
+    return;
+  }
+  // JTC fills missing effort values during sampling. Initialize them before publishing the
+  // trajectory so the active snapshot can share the waypoint storage without concurrent writes.
+  for (auto & point : joint_traj->points)
+  {
+    point.effort.assign(dof_, 0.0);
+  }
   add_new_trajectory_msg(joint_traj);
   rt_is_holding_ = false;
 }
@@ -209,17 +274,30 @@ bool CartesianTrajectoryController::build_joint_trajectory(
     return false;
   }
   const auto now = get_node()->now();
-  if (rclcpp::Time(msg.header.stamp, now.get_clock_type()) > now)
+  const rclcpp::Time requested_start(msg.header.stamp, now.get_clock_type());
+  const bool deferred_start = requested_start > now;
+  auto commanded = rt_last_commanded_state_.get();
+  auto active = active_trajectory_.get();
+  if (deferred_start && active.trajectory.has_trajectory_msg())
   {
-    RCLCPP_WARN(
-      get_node()->get_logger(),
-      "Ignoring trajectory: a future header.stamp is not supported yet, the trajectory starts from "
-      "the state at arrival.");
-    return false;
+    if (!active.can_blend)
+    {
+      RCLCPP_WARN(
+        get_node()->get_logger(),
+        "Ignoring future trajectory: replacement is disabled while a trajectory is active.");
+      return false;
+    }
+
+    joint_trajectory_controller::TrajectoryPointConstIter first, last;
+    const auto playback_start =
+      active.playback_time + (requested_start - active.update_time) * active.scaling_factor;
+    if (!active.trajectory.sample(playback_start, interpolation_method_, commanded, first, last))
+    {
+      RCLCPP_WARN(get_node()->get_logger(), "Ignoring trajectory: cannot sample the start state.");
+      return false;
+    }
   }
 
-  // the trajectory starts from the commanded state, NaN until the first update() has commanded
-  const auto commanded = rt_last_commanded_state_.get();
   const auto all_finite = [](const std::vector<double> & v)
   { return std::all_of(v.begin(), v.end(), [](double x) { return std::isfinite(x); }); };
   if (commanded.positions.size() != dof_ || !all_finite(commanded.positions))
@@ -284,9 +362,8 @@ bool CartesianTrajectoryController::build_joint_trajectory(
 
   const CartesianTrajectory path(
     times, positions, orientations, initial_velocity, initial_angular_speed);
-  // the trajectory starts at arrival, so a past stamp would skip its start
-  // TODO(vedh1234): honour header.stamp, see ros-controls/ros2_controllers#2760
-  joint_traj.header.stamp = builtin_interfaces::msg::Time();
+  // Zero and past stamps start immediately instead of skipping the beginning of the path.
+  joint_traj.header.stamp = deferred_start ? msg.header.stamp : builtin_interfaces::msg::Time();
   if (!solve_ik_along_path(path, q_seed, joint_traj))
   {
     RCLCPP_WARN(get_node()->get_logger(), "Ignoring trajectory: inverse kinematics failed.");
