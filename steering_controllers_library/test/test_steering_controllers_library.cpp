@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -285,9 +286,6 @@ TEST_F(SteeringControllersLibraryTest, test_position_feedback_ref_timeout)
   {
     EXPECT_TRUE(std::isnan(interface->get_optional().value()));
   }
-  ASSERT_TRUE(std::isnan(controller_->input_ref_.get().twist.linear.x));
-  ASSERT_TRUE(std::isnan(controller_->input_ref_.get().twist.angular.z));
-
   // Wheel velocities should reset to 0
   EXPECT_EQ(controller_->command_interfaces_[0].get_optional().value(), 0);
   EXPECT_EQ(controller_->command_interfaces_[1].get_optional().value(), 0);
@@ -385,9 +383,6 @@ TEST_F(SteeringControllersLibraryTest, test_velocity_feedback_ref_timeout)
   {
     EXPECT_TRUE(std::isnan(interface->get_optional().value()));
   }
-  ASSERT_TRUE(std::isnan(controller_->input_ref_.get().twist.linear.x));
-  ASSERT_TRUE(std::isnan(controller_->input_ref_.get().twist.angular.z));
-
   // Wheel velocities should reset to 0
   EXPECT_EQ(controller_->command_interfaces_[0].get_optional().value(), 0);
   EXPECT_EQ(controller_->command_interfaces_[1].get_optional().value(), 0);
@@ -996,6 +991,66 @@ TEST_F(SteeringControllersLibraryTest, test_open_loop_update_timeout)
 
   // stale ref should zero out open-loop internal velocity
   EXPECT_DOUBLE_EQ(controller_->last_linear_velocity_, 0.0);
+}
+
+TEST_F(SteeringControllersLibraryTest, expired_reference_ramps_traction_with_fixed_steering)
+{
+  auto options = controller_->define_custom_node_options();
+  options.append_parameter_override("open_loop", true);
+  options.append_parameter_override("reference_timeout", 0.2);
+  options.append_parameter_override("linear.x.max_deceleration", -1.0);
+  SetUpController("test_steering_controllers_library", options);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  const auto clock = controller_->get_node()->get_clock();
+  auto time = clock->now();
+  ControllerReferenceMsg reference;
+  reference.header.stamp = time;
+  reference.twist.linear.x = 1.0;
+  reference.twist.angular.z = 0.25;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+
+  const auto command = [&](size_t index)
+  { return controller_->command_interfaces_[index].get_optional().value(); };
+  const double right_speed = command(CMD_TRACTION_RIGHT_WHEEL);
+  const double left_speed = command(CMD_TRACTION_LEFT_WHEEL);
+  const double right_steering = command(CMD_STEER_RIGHT_WHEEL);
+  const double left_steering = command(CMD_STEER_LEFT_WHEEL);
+  ASSERT_GT(std::abs(right_speed - left_speed), 0.1);
+  ASSERT_GT(std::abs(right_steering), 0.1);
+
+  time += period * 2.0;
+  for (int step = 1; step <= 11; ++step)
+  {
+    time += period;
+    ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+    const double expected_scale = std::max(0.0, 1.0 - step * period.seconds());
+    EXPECT_NEAR(command(CMD_TRACTION_RIGHT_WHEEL), right_speed * expected_scale, 1e-9);
+    EXPECT_NEAR(command(CMD_TRACTION_LEFT_WHEEL), left_speed * expected_scale, 1e-9);
+    EXPECT_DOUBLE_EQ(command(CMD_STEER_RIGHT_WHEEL), right_steering);
+    EXPECT_DOUBLE_EQ(command(CMD_STEER_LEFT_WHEEL), left_steering);
+  }
+
+  time += period;
+  reference.header.stamp = time;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  time += period * 3.0;
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  ASSERT_GT(command(CMD_TRACTION_RIGHT_WHEEL), 0.0);
+
+  time += period;
+  reference.header.stamp = time;
+  reference.twist.linear.x = std::numeric_limits<double>::quiet_NaN();
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command(CMD_TRACTION_RIGHT_WHEEL), 0.0);
+  EXPECT_DOUBLE_EQ(command(CMD_TRACTION_LEFT_WHEEL), 0.0);
+  EXPECT_DOUBLE_EQ(command(CMD_STEER_RIGHT_WHEEL), right_steering);
+  EXPECT_DOUBLE_EQ(command(CMD_STEER_LEFT_WHEEL), left_steering);
 }
 
 TEST_F(SteeringControllersLibraryTest, odometry_set_service)
