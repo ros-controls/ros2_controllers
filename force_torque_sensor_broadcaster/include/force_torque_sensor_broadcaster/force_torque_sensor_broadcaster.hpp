@@ -84,6 +84,9 @@ protected:
 
   WrenchMsgType wrench_raw_;
   WrenchMsgType wrench_filtered_;
+  /// Wrench axis (0-2 force x/y/z, 3-5 torque x/y/z) of each exported state interface, in export
+  /// order; only axes with a non-empty interface name are exported.
+  std::vector<size_t> exported_wrench_axes_;
   std::unique_ptr<filters::FilterChain<WrenchMsgType>> filter_chain_;
 
   using StatePublisher = rclcpp::Publisher<WrenchMsgType>::SharedPtr;
