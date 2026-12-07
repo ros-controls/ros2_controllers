@@ -86,3 +86,13 @@ class TestShutdown(unittest.TestCase):
         """
         combined_output = "".join(output.text.decode() for output in proc_output)
         self.assertNotIn("Publisher already registered for node name", combined_output)
+
+    def test_plugin_loaded_before_shutdown(self, proc_output):
+        """
+        The plugin must be fully loaded before the test sends SIGINT.
+
+        SIGINT during plugin load makes qt_gui's shutdown fail, which on humble leaves the
+        process hanging until launch escalates to SIGKILL.
+        """
+        combined_output = "".join(output.text.decode() for output in proc_output)
+        self.assertNotIn("failed between 'close_signal' and 'unload_plugin'", combined_output)
