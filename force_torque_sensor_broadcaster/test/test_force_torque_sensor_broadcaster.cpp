@@ -523,6 +523,26 @@ TEST_F(ForceTorqueSensorBroadcasterTest, SensorFilterChain_Configure_Success)
   std::cout << "Finished" << std::endl;
 }
 
+TEST_F(ForceTorqueSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpFTSBroadcaster("test_force_torque_sensor_broadcaster_with_chain");
+
+  ASSERT_TRUE(configure_succeeds(fts_broadcaster_));
+  const auto cmd_if_names = fts_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = fts_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(6lu));
+  ASSERT_EQ(fts_broadcaster_->filter_chain_->get_length(), 1lu);
+  ASSERT_THAT(fts_broadcaster_->export_state_interfaces(), SizeIs(6lu));
+
+  ASSERT_TRUE(cleanup_succeeds(fts_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(fts_broadcaster_));
+  EXPECT_EQ(fts_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(fts_broadcaster_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(fts_broadcaster_->filter_chain_->get_length(), 1lu);
+  EXPECT_THAT(fts_broadcaster_->export_state_interfaces(), SizeIs(6lu));
+  EXPECT_THAT(fts_broadcaster_->exported_wrench_axes_, SizeIs(6lu));
+}
+
 TEST_F(ForceTorqueSensorBroadcasterTest, SensorFilterChain_ActivateDeactivate_Success)
 {
   SetUpFTSBroadcaster("test_force_torque_sensor_broadcaster_with_chain");

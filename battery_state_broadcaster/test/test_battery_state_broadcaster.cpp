@@ -107,6 +107,40 @@ TEST_F(BatteryStateBroadcasterTest, all_parameters_set_configure_success)
   EXPECT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
 }
 
+TEST_F(BatteryStateBroadcasterTest, configure_cleanup_configure_same_interfaces)
+{
+  SetUpBatteryStateBroadcaster();
+
+  ASSERT_TRUE(configure_succeeds(battery_state_broadcaster_));
+  const auto cmd_if_names = battery_state_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = battery_state_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(12lu));
+
+  ASSERT_TRUE(cleanup_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(battery_state_broadcaster_));
+  EXPECT_EQ(battery_state_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(battery_state_broadcaster_->state_interface_configuration().names, state_if_names);
+  EXPECT_THAT(battery_state_broadcaster_->batteries_, testing::ElementsAreArray(battery_names_));
+  EXPECT_EQ(battery_state_broadcaster_->counts_.temperature_cnt, 2);
+  EXPECT_EQ(battery_state_broadcaster_->counts_.current_cnt, 1);
+  EXPECT_EQ(battery_state_broadcaster_->counts_.percentage_cnt, 2);
+  EXPECT_EQ(battery_state_broadcaster_->sums_.capacity_sum, 29000.0);
+  EXPECT_EQ(battery_state_broadcaster_->sums_.design_capacity_sum, 31000.0);
+
+  // the published messages hold each battery once
+  ASSERT_TRUE(activate_succeeds(battery_state_broadcaster_));
+  ASSERT_EQ(
+    battery_state_broadcaster_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  RawBatteryStatesMsg raw_battery_states_msg;
+  BatteryStateMsg battery_state_msg;
+  subscribe_and_get_messages(raw_battery_states_msg, battery_state_msg);
+  EXPECT_EQ(raw_battery_states_msg.battery_states.size(), 2u);
+  EXPECT_DOUBLE_EQ(battery_state_msg.capacity, 29000.0);
+  EXPECT_DOUBLE_EQ(battery_state_msg.design_capacity, 31000.0);
+}
+
 // check fails when no defined interfaces
 TEST_F(BatteryStateBroadcasterTest, no_interfaces_set_activate_fail)
 {

@@ -94,6 +94,31 @@ TEST_F(PoseBroadcasterTest, Configure_Success)
   ASSERT_EQ(state_interface_conf.names.size(), 7lu);
 }
 
+TEST_F(PoseBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpPoseBroadcaster();
+  pose_broadcaster_->get_node()->set_parameter({"pose_name", pose_name_});
+  pose_broadcaster_->get_node()->set_parameter({"frame_id", frame_id_});
+  pose_broadcaster_->get_node()->set_parameter({"tf.enable", true});
+  pose_broadcaster_->get_node()->set_parameter({"tf.child_frame_id", tf_child_frame_id_});
+
+  ASSERT_TRUE(configure_succeeds(pose_broadcaster_));
+  const auto cmd_if_names = pose_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = pose_broadcaster_->state_interface_configuration().names;
+  ASSERT_EQ(state_if_names.size(), 7lu);
+
+  ASSERT_TRUE(cleanup_succeeds(pose_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(pose_broadcaster_));
+  EXPECT_EQ(pose_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(pose_broadcaster_->state_interface_configuration().names, state_if_names);
+
+  // the tf message holds one transform
+  ASSERT_TRUE(activate_succeeds(pose_broadcaster_));
+  tf2_msgs::msg::TFMessage tf_msg;
+  subscribe_and_get_message("/tf", tf_msg);
+  EXPECT_EQ(tf_msg.transforms.size(), 1lu);
+}
+
 TEST_F(PoseBroadcasterTest, Activate_Success)
 {
   SetUpPoseBroadcaster();
