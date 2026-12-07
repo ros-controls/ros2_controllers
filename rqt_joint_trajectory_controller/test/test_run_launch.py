@@ -61,6 +61,15 @@ class TestFixture(unittest.TestCase):
             time.sleep(0.1)
         assert node_name in self.node.get_node_names()
 
+        # rqt_gui_py creates the node before loading the plugin, and SIGINT during plugin load
+        # breaks qt_gui's shutdown. The plugin subscribes to robot_description in its __init__.
+        while (
+            self.node.count_subscribers("/robot_description") == 0
+            and time.time() - start < timeout
+        ):
+            time.sleep(0.1)
+        assert self.node.count_subscribers("/robot_description") > 0
+
 
 @launch_testing.post_shutdown_test()
 class TestShutdown(unittest.TestCase):
