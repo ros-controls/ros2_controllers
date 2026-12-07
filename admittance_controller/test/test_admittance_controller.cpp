@@ -196,6 +196,35 @@ TEST_F(AdmittanceControllerTest, check_interfaces)
   }
 }
 
+TEST_F(AdmittanceControllerTest, configure_cleanup_configure_same_interfaces)
+{
+  SetUpController();
+
+  const auto reference_interface_names = [this]()
+  {
+    std::vector<std::string> names;
+    for (const auto & itf : controller_->export_reference_interfaces())
+    {
+      names.push_back(itf->get_name());
+    }
+    return names;
+  };
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  const auto ref_if_names = reference_interface_names();
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+  ASSERT_FALSE(ref_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(reference_interface_names(), ref_if_names);
+}
+
 TEST_F(AdmittanceControllerTest, activate_success)
 {
   SetUpController();
