@@ -19,6 +19,7 @@
 #define _USE_MATH_DEFINES
 
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <queue>
 #include <string>
@@ -53,6 +54,9 @@ TricycleController::TricycleController() : controller_interface::ControllerInter
 
 CallbackReturn TricycleController::on_init()
 {
+  RCLCPP_WARN(
+    get_node()->get_logger(),
+    "[Deprecated]: the `TricycleController` is replaced by 'TricycleSteeringController'");
   try
   {
     // Create the parameter listener and get the parameters
@@ -383,6 +387,8 @@ CallbackReturn TricycleController::on_activate(const rclcpp_lifecycle::State &)
   RCLCPP_INFO(get_node()->get_logger(), "On activate: Initialize Joints");
 
   // Initialize the joints
+  traction_joint_.clear();
+  steering_joint_.clear();
   const auto wheel_front_result = get_traction(params_.traction_joint_name, traction_joint_);
   const auto steering_result = get_steering(params_.steering_joint_name, steering_joint_);
   if (wheel_front_result == CallbackReturn::ERROR || steering_result == CallbackReturn::ERROR)
@@ -458,17 +464,11 @@ bool TricycleController::reset()
 
 void TricycleController::halt()
 {
-  if (!traction_joint_[0].velocity_command.get().set_value(0.0))
+  // Steering keeps its last position command: 0.0 would turn the wheel while still moving.
+  if (!traction_joint_[0].velocity_command.get().set_value(
+        0.0, std::numeric_limits<unsigned int>::max()))
   {
-    RCLCPP_WARN(
-      get_node()->get_logger(),
-      "Unable to set the velocity command for traction joint to value 0.0");
-  }
-  if (!steering_joint_[0].position_command.get().set_value(0.0))
-  {
-    RCLCPP_WARN(
-      get_node()->get_logger(),
-      "Unable to set the position command for steering joint to value 0.0");
+    RCLCPP_WARN(get_node()->get_logger(), "Unable to set halt command for the traction joint.");
   }
 }
 

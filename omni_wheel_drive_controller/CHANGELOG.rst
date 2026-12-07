@@ -2,6 +2,20 @@
 Changelog for package omni_wheel_drive_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.11.1 (2026-12-05)
+-------------------
+* Fix halt safety: accumulate errors across all joints (`#2468 <https://github.com/ros-controls/ros2_controllers/issues/2468>`_)
+* Contributors: Yuchen Fan
+
+6.11.0 (2026-11-30)
+-------------------
+
+6.10.1 (2026-11-04)
+-------------------
+
+6.10.0 (2026-10-05)
+-------------------
+
 6.9.0 (2026-08-12)
 ------------------
 * Use new Command/State Interfaces API for tests (`#2476 <https://github.com/ros-controls/ros2_controllers/issues/2476>`_)

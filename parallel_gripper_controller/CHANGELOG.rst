@@ -2,6 +2,22 @@
 Changelog for package parallel_gripper_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.11.1 (2026-12-05)
+-------------------
+
+6.11.0 (2026-11-30)
+-------------------
+* [parallel_gripper_controller] Keep only the newest goal request (`#2761 <https://github.com/ros-controls/ros2_controllers/issues/2761>`_)
+* Contributors: Dr. Denis
+
+6.10.1 (2026-11-04)
+-------------------
+
+6.10.0 (2026-10-05)
+-------------------
+* test: cleanup controller fixture member variables (`#2562 <https://github.com/ros-controls/ros2_controllers/issues/2562>`_)
+* Contributors: Akshat Guduru
+
 6.9.0 (2026-08-12)
 ------------------
 * fix(parallel_gripper): fix effort and velocity interface lookup (`#2318 <https://github.com/ros-controls/ros2_controllers/issues/2318>`_)
