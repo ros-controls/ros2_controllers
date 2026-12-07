@@ -240,3 +240,32 @@ TEST_F(GpioToolControllerRequestTest, RejectsRequestWhenControllerNotActive)
   EXPECT_EQ(controller_->get_current_action(), ToolAction::IDLE);
   EXPECT_EQ(controller_->get_current_transition(), GPIOToolTransition::IDLE);
 }
+
+// ---------------------------------------------------------------------------
+// A request that arrives while update() checks the tool state in IDLE is not
+// overwritten. Before, check_tool_state() set the transition of the new
+// action to IDLE, and the action never started.
+// ---------------------------------------------------------------------------
+TEST_F(GpioToolControllerRequestTest, RequestDuringIdleUpdateIsNotOverwritten)
+{
+  prepare_for_request(*this, possible_engaged_states, "open");
+  ASSERT_EQ(controller_->get_current_action(), ToolAction::IDLE);
+
+  // update() reads IDLE ...
+  controller_->start_update_cycle();
+  // ... the request arrives ...
+  auto resp = controller_->call_process_tool_action_request(ToolAction::ENGAGING, "engaged");
+  ASSERT_TRUE(resp.success);
+  // ... and update() checks the tool state of the IDLE case.
+  controller_->call_check_tool_state(controller_->get_node()->now());
+
+  EXPECT_EQ(controller_->get_current_action(), ToolAction::ENGAGING);
+  EXPECT_EQ(controller_->get_current_transition(), GPIOToolTransition::SET_BEFORE_COMMAND);
+
+  // The next update() processes the request.
+  ASSERT_EQ(
+    controller_->update(controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(controller_->get_current_action(), ToolAction::ENGAGING);
+  EXPECT_EQ(controller_->get_current_transition(), GPIOToolTransition::CHECK_BEFORE_COMMAND);
+}

@@ -837,3 +837,32 @@ TEST_F(GpioToolControllerExecutorTest, PublishTopicsMatchControllerState)
   EXPECT_EQ(received_msg.state, "open");
   EXPECT_EQ(received_msg.current_transition.state, GPIOToolTransition::IDLE);
 }
+
+// ---------------------------------------------------------------------------
+// An action goal that does not finish does not block the executor: a cancel
+// request for it is still answered. Before, the accepted callback waited in a
+// loop and blocked all other callbacks of the action server.
+// ---------------------------------------------------------------------------
+TEST_F(GpioToolControllerExecutorTest, UnfinishedGoalDoesNotBlockCancel)
+{
+  using EngagingActionType = control_msgs::action::GPIOToolCommand;
+
+  prepare_for_executor_test(*this, possible_engaged_states, "open", true);
+  SetUpExecutor();
+  // No controller thread: the goal starts but never finishes.
+
+  auto action_client = rclcpp_action::create_client<EngagingActionType>(
+    client_node_, "/test_gpio_tool_controller/engaged_open");
+  ASSERT_TRUE(action_client->wait_for_action_server(std::chrono::seconds(5)));
+
+  auto goal = EngagingActionType::Goal();
+  goal.engage = true;
+  auto goal_handle_future = action_client->async_send_goal(goal);
+  ASSERT_EQ(goal_handle_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  auto goal_handle = goal_handle_future.get();
+  ASSERT_NE(goal_handle, nullptr);
+
+  auto cancel_future = action_client->async_cancel_goal(goal_handle);
+  ASSERT_EQ(cancel_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  EXPECT_EQ(controller_->get_current_action(), ToolAction::CANCELING);
+}

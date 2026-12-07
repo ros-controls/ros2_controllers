@@ -14,6 +14,7 @@
 
 #include "gpio_controllers/gpio_tool_controller.hpp"
 
+#include <chrono>
 #include <limits>
 #include <memory>
 #include <string>
@@ -346,6 +347,7 @@ controller_interface::CallbackReturn GpioToolController::on_activate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
   state_change_start_ = get_node()->now();
+  cycle_state_ = tool_state_.load();
   check_tool_state(state_change_start_, true);
   // TODO(denis): update ros2_control and then enable this in this version the interfaces are not
   // released when controller fails to activate if (current_state_.empty() ||
@@ -371,7 +373,8 @@ controller_interface::CallbackReturn GpioToolController::on_deactivate(
 controller_interface::return_type GpioToolController::update(
   const rclcpp::Time & time, const rclcpp::Duration & /*period*/)
 {
-  switch (tool_action())
+  cycle_state_ = tool_state_.load();
+  switch (unpack_action(cycle_state_))
   {
     case ToolAction::IDLE:
     {
@@ -423,12 +426,8 @@ controller_interface::return_type GpioToolController::update(
         "state.",
         current_state_.get().c_str());
       // Force HALTED only if a new action has not already overridden CANCELING.
-      uint16_t seen = tool_state_.load();
-      if (unpack_action(seen) == ToolAction::CANCELING)
-      {
-        tool_state_.compare_exchange_strong(
-          seen, pack_action_transition(ToolAction::CANCELING, GPIOToolTransition::HALTED));
-      }
+      transition_from_cycle_state(
+        pack_action_transition(ToolAction::CANCELING, GPIOToolTransition::HALTED));
       check_tool_state(time, true);
       std::vector<double> tmp_vec;
       std::string tmp_str;
@@ -473,10 +472,10 @@ bool GpioToolController::set_commands(
       get_node()->get_logger(), "%s: Transitioning after setting commands to: %d",
       output_prefix.c_str(), next_transition);
     // when canceling we don't continue the transition
-    uint16_t seen = tool_state_.load();
-    if (unpack_action(seen) != ToolAction::CANCELING)
+    if (unpack_action(cycle_state_) != ToolAction::CANCELING)
     {
-      tool_state_.compare_exchange_strong(seen, pack_action_transition(unpack_action(seen), next_transition));
+      transition_from_cycle_state(
+        pack_action_transition(unpack_action(cycle_state_), next_transition));
     }
   }
   else
@@ -484,9 +483,8 @@ bool GpioToolController::set_commands(
     RCLCPP_ERROR(
       get_node()->get_logger(), "%s: Error occurred when setting commands - see above for details.",
       output_prefix.c_str());
-    uint16_t seen = tool_state_.load();
-    tool_state_.compare_exchange_strong(
-      seen, pack_action_transition(unpack_action(seen), GPIOToolTransition::HALTED));
+    transition_from_cycle_state(
+      pack_action_transition(unpack_action(cycle_state_), GPIOToolTransition::HALTED));
   }
 
   return all_successful;
@@ -529,10 +527,10 @@ bool GpioToolController::check_states(
       get_node()->get_logger(), "%s: Transitioning after reaching state to: %d",
       output_prefix.c_str(), next_transition);
     // when canceling we don't continue transition
-    uint16_t seen = tool_state_.load();
-    if (unpack_action(seen) != ToolAction::CANCELING)
+    if (unpack_action(cycle_state_) != ToolAction::CANCELING)
     {
-      tool_state_.compare_exchange_strong(seen, pack_action_transition(unpack_action(seen), next_transition));
+      transition_from_cycle_state(
+        pack_action_transition(unpack_action(cycle_state_), next_transition));
     }
   }
   else if ((current_time - state_change_start_).seconds() > params_.timeout)
@@ -542,9 +540,8 @@ bool GpioToolController::check_states(
       "%s: Tool didin't reached target state within %.2f seconds. Try resetting the tool using "
       "'~/reset_halted' service. After that set sensible state.",
       output_prefix.c_str(), params_.timeout);
-    uint16_t seen = tool_state_.load();
-    tool_state_.compare_exchange_strong(
-      seen, pack_action_transition(unpack_action(seen), GPIOToolTransition::HALTED));
+    transition_from_cycle_state(
+      pack_action_transition(unpack_action(cycle_state_), GPIOToolTransition::HALTED));
   }
 
   return all_correct;
@@ -601,7 +598,7 @@ void GpioToolController::handle_tool_state_transition(
   const size_t joint_states_start_index, std::string & current_state)
 {
   bool finish_transition_to_state = false;
-  switch (tool_transition())
+  switch (unpack_transition(cycle_state_))
   {
     case GPIOToolTransition::IDLE:
       // reset time to avoid any time-source related crashing
@@ -680,9 +677,9 @@ void GpioToolController::handle_tool_state_transition(
 
   if (finish_transition_to_state)
   {
-    uint16_t seen = tool_state_.load();
-    if (tool_state_.compare_exchange_strong(
-          seen, pack_action_transition(ToolAction::IDLE, GPIOToolTransition::IDLE)))
+    if (
+      transition_from_cycle_state(
+        pack_action_transition(ToolAction::IDLE, GPIOToolTransition::IDLE)))
     {
       transition_time_updated_.store(false);  // resetting the flag
 
@@ -958,6 +955,18 @@ void GpioToolController::set_tool_state(ToolAction action, uint8_t transition)
   tool_state_.store(pack_action_transition(action, transition));
 }
 
+bool GpioToolController::transition_from_cycle_state(const uint16_t new_state)
+{
+  uint16_t expected = cycle_state_;
+  if (tool_state_.compare_exchange_strong(expected, new_state))
+  {
+    cycle_state_ = new_state;
+    return true;
+  }
+  // A request changed the state during this cycle. Keep it; the next cycle processes it.
+  return false;
+}
+
 GpioToolController::EngagingSrvType::Response GpioToolController::process_tool_action_request(
   const ToolAction & requested_action, const std::string & requested_action_name)
 {
@@ -1024,8 +1033,9 @@ GpioToolController::EngagingSrvType::Response GpioToolController::process_tool_a
       }
     }
 
-    if (tool_state_.compare_exchange_strong(
-          seen, pack_action_transition(requested_action, GPIOToolTransition::SET_BEFORE_COMMAND)))
+    if (
+      tool_state_.compare_exchange_strong(
+        seen, pack_action_transition(requested_action, GPIOToolTransition::SET_BEFORE_COMMAND)))
     {
       response.success = true;
       response.message = "Tool action '" + requested_action_name + "' started.";
@@ -1087,9 +1097,10 @@ GpioToolController::EngagingSrvType::Response GpioToolController::process_reconf
       return response;
     }
 
-    if (tool_state_.compare_exchange_strong(
-          seen,
-          pack_action_transition(ToolAction::RECONFIGURING, GPIOToolTransition::SET_BEFORE_COMMAND)))
+    if (
+      tool_state_.compare_exchange_strong(
+        seen,
+        pack_action_transition(ToolAction::RECONFIGURING, GPIOToolTransition::SET_BEFORE_COMMAND)))
     {
       target_configuration_.set(config_name);
       response.success = true;
@@ -1219,6 +1230,10 @@ controller_interface::CallbackReturn GpioToolController::prepare_publishers_and_
         std::bind(&GpioToolController::handle_config_action_accepted, this, std::placeholders::_1));
     }
   }
+
+  // Runs in the default callback group, the same as the action server callbacks.
+  goal_monitor_timer_ = get_node()->create_wall_timer(
+    std::chrono::milliseconds(100), [this]() { monitor_active_goals(); });
 
   reset_service_callback_group_ =
     get_node()->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -1418,75 +1433,81 @@ rclcpp_action::CancelResponse GpioToolController::handle_config_cancel(
 void GpioToolController::handle_state_action_accepted(
   std::shared_ptr<rclcpp_action::ServerGoalHandle<EngagingActionType>> goal_handle)
 {
-  auto result = std::make_shared<EngagingActionType::Result>();
-  auto feedback = std::make_shared<EngagingActionType::Feedback>();
-
-  while (true)
-  {
-    const uint16_t state = tool_state_.load();
-    if (unpack_action(state) == ToolAction::IDLE)
-    {
-      result->success = true;
-      result->resulting_state_name = current_state_.get();
-      result->message = "Tool action successfully executed!";
-      goal_handle->succeed(result);
-      break;
-    }
-    else if (unpack_transition(state) == GPIOToolTransition::HALTED)
-    {
-      result->success = false;
-      result->resulting_state_name = current_state_.get();
-      result->message =
-        "Tool action canceled or halted! Check the error, reset the tool using '~/reset_halted' "
-        "service and set to sensible state.";
-      goal_handle->abort(result);
-      break;
-    }
-    else
-    {
-      feedback->transition.state = unpack_transition(state);
-      goal_handle->publish_feedback(feedback);
-    }
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }
+  // Only store the goal. monitor_active_goals() finishes it, so the executor is not blocked.
+  abort_goal_if_active(active_engaging_goal_, "Replaced by a new goal.");
+  active_engaging_goal_ = goal_handle;
 }
 
 void GpioToolController::handle_config_action_accepted(
   std::shared_ptr<rclcpp_action::ServerGoalHandle<ConfigActionType>> goal_handle)
 {
-  auto result = std::make_shared<ConfigActionType::Result>();
-  auto feedback = std::make_shared<ConfigActionType::Feedback>();
+  // Only store the goal. monitor_active_goals() finishes it, so the executor is not blocked.
+  abort_goal_if_active(active_config_goal_, "Replaced by a new goal.");
+  active_config_goal_ = goal_handle;
+}
 
-  while (true)
+template <typename ActionT>
+void GpioToolController::abort_goal_if_active(
+  std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> & goal_handle,
+  const std::string & message)
+{
+  if (goal_handle && goal_handle->is_active())
   {
-    const uint16_t state = tool_state_.load();
-    if (unpack_action(state) == ToolAction::IDLE)
-    {
-      result->success = true;
-      result->resulting_state_name = current_configuration_.get();
-      result->message = "Tool action successfully executed!";
-      goal_handle->succeed(result);
-      break;
-    }
-    else if (unpack_transition(state) == GPIOToolTransition::HALTED)
-    {
-      result->success = false;
-      result->resulting_state_name = current_configuration_.get();
-      result->message =
-        "Tool action canceled or halted! Check the error, reset the tool using '~/reset_halted' "
-        "service and set to sensible state.";
-      goal_handle->abort(result);
-      break;
-    }
-    else
-    {
-      feedback->transition.state = unpack_transition(state);
-      goal_handle->publish_feedback(feedback);
-    }
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    auto result = std::make_shared<typename ActionT::Result>();
+    result->success = false;
+    result->message = message;
+    goal_handle->abort(result);
   }
+  goal_handle.reset();
+}
+
+template <typename ActionT>
+void GpioToolController::update_goal(
+  std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> & goal_handle,
+  const std::string & resulting_state_name)
+{
+  if (!goal_handle)
+  {
+    return;
+  }
+  if (!goal_handle->is_active())
+  {
+    goal_handle.reset();
+    return;
+  }
+
+  auto result = std::make_shared<typename ActionT::Result>();
+  const uint16_t state = tool_state_.load();
+  if (unpack_action(state) == ToolAction::IDLE)
+  {
+    result->success = true;
+    result->resulting_state_name = resulting_state_name;
+    result->message = "Tool action successfully executed!";
+    goal_handle->succeed(result);
+    goal_handle.reset();
+  }
+  else if (unpack_transition(state) == GPIOToolTransition::HALTED)
+  {
+    result->success = false;
+    result->resulting_state_name = resulting_state_name;
+    result->message =
+      "Tool action canceled or halted! Check the error, reset the tool using '~/reset_halted' "
+      "service and set to sensible state.";
+    goal_handle->abort(result);
+    goal_handle.reset();
+  }
+  else
+  {
+    auto feedback = std::make_shared<typename ActionT::Feedback>();
+    feedback->transition.state = unpack_transition(state);
+    goal_handle->publish_feedback(feedback);
+  }
+}
+
+void GpioToolController::monitor_active_goals()
+{
+  update_goal(active_engaging_goal_, current_state_.get());
+  update_goal(active_config_goal_, current_configuration_.get());
 }
 
 void GpioToolController::check_tool_state(
@@ -1512,9 +1533,8 @@ void GpioToolController::check_tool_state(
     RCLCPP_ERROR(
       get_node()->get_logger(),
       "Tool state can not be determined, triggering CANCELING action and HALTED transition.");
-    uint16_t seen = tool_state_.load();
-    tool_state_.compare_exchange_strong(
-      seen, pack_action_transition(ToolAction::CANCELING, unpack_transition(seen)));
+    transition_from_cycle_state(
+      pack_action_transition(ToolAction::CANCELING, unpack_transition(cycle_state_)));
   }
 
   if (configuration_control_enabled_)
@@ -1533,9 +1553,8 @@ void GpioToolController::check_tool_state(
         get_node()->get_logger(),
         "Tool configuration can not be determined, triggering CANCELING action and HALTED "
         "transition.");
-      uint16_t seen = tool_state_.load();
-      tool_state_.compare_exchange_strong(
-        seen, pack_action_transition(ToolAction::CANCELING, unpack_transition(seen)));
+      transition_from_cycle_state(
+        pack_action_transition(ToolAction::CANCELING, unpack_transition(cycle_state_)));
     }
   }
 }

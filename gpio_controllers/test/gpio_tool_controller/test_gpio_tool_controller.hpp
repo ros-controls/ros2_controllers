@@ -128,6 +128,12 @@ public:
     return tool_state_.compare_exchange_strong(expected, desired);
   }
 
+  // --- Steps of one update() cycle, for testing requests that arrive during update() ---
+
+  void start_update_cycle() { cycle_state_ = tool_state_.load(); }
+
+  void call_check_tool_state(const rclcpp::Time & time) { check_tool_state(time); }
+
   // --- Inspection helpers ---
 
   const std::vector<double> & get_joint_states_values() const { return joint_states_values_; }
