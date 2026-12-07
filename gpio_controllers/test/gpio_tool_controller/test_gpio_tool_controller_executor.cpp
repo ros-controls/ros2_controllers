@@ -139,7 +139,7 @@ public:
 namespace
 {
 // Returns a hardware simulator lambda for the standard setup_parameters() fixture.
-// capture-by-reference: state_values_ and cmd_name_to_index_ / state_name_to_index_
+// capture-by-reference: the mock interfaces and cmd_name_to_index_ / state_name_to_index_
 // are owned by the fixture and outlive the lambda.
 auto make_hw_sim(GpioToolControllerFixture<TestableGpioToolController> & fx)
 {

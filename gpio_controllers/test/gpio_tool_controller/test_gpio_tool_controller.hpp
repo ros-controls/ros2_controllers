@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include <hardware_interface/hardware_info.hpp>
 #include <hardware_interface/loaned_command_interface.hpp>
 #include <hardware_interface/loaned_state_interface.hpp>
 #include <hardware_interface/types/hardware_interface_return_values.hpp>
@@ -414,9 +415,11 @@ public:
     auto cmd_cfg = controller_->command_interface_configuration();
     auto state_cfg = controller_->state_interface_configuration();
 
-    // Resize backing storage once so pointers remain stable
-    cmd_values_.resize(cmd_cfg.names.size(), 0.0);
-    state_values_.resize(state_cfg.names.size(), 0.0);
+    // A new configure gives new interfaces: start from empty lists.
+    cmd_iface_ptrs_.clear();
+    state_iface_ptrs_.clear();
+    cmd_name_to_index_.clear();
+    state_name_to_index_.clear();
 
     for (size_t i = 0; i < cmd_cfg.names.size(); ++i)
     {
@@ -430,24 +433,33 @@ public:
     std::vector<hardware_interface::LoanedCommandInterface> cmd_loaned;
     std::vector<hardware_interface::LoanedStateInterface> state_loaned;
 
-    for (size_t i = 0; i < cmd_cfg.names.size(); ++i)
+    for (const auto & name : cmd_cfg.names)
     {
-      // Using empty prefix so that the CommandInterface stores a pointer to cmd_values_[i].
-      // The handle_name will be "/name" which is only used in log messages – not for data access.
       cmd_iface_ptrs_.push_back(
-        std::make_shared<hardware_interface::CommandInterface>(
-          "", cmd_cfg.names[i], &cmd_values_[i]));
+        std::make_shared<hardware_interface::CommandInterface>(make_description(name)));
+      std::ignore = cmd_iface_ptrs_.back()->set_value(0.0);
       cmd_loaned.emplace_back(cmd_iface_ptrs_.back(), nullptr);
     }
-    for (size_t i = 0; i < state_cfg.names.size(); ++i)
+    for (const auto & name : state_cfg.names)
     {
       state_iface_ptrs_.push_back(
-        std::make_shared<hardware_interface::StateInterface>(
-          "", state_cfg.names[i], &state_values_[i]));
+        std::make_shared<hardware_interface::StateInterface>(make_description(name)));
+      std::ignore = state_iface_ptrs_.back()->set_value(0.0);
       state_loaned.emplace_back(state_iface_ptrs_.back(), nullptr);
     }
 
     controller_->assign_interfaces(std::move(cmd_loaned), std::move(state_loaned));
+  }
+
+  // Splits "prefix/interface" into the description of a double interface.
+  static hardware_interface::InterfaceDescription make_description(const std::string & name)
+  {
+    const auto slash = name.rfind('/');
+    hardware_interface::InterfaceInfo info;
+    info.name = (slash == std::string::npos) ? name : name.substr(slash + 1);
+    info.data_type = "double";
+    return hardware_interface::InterfaceDescription(
+      (slash == std::string::npos) ? "" : name.substr(0, slash), info);
   }
 
   // Set the state interface values that identify a known tool state so that on_activate()
@@ -455,7 +467,10 @@ public:
   void SetInitialHardwareState(const std::string & state_name)
   {
     // Reset everything to zero first
-    std::fill(state_values_.begin(), state_values_.end(), 0.0);
+    for (const auto & state_iface : state_iface_ptrs_)
+    {
+      std::ignore = state_iface->set_value(0.0);
+    }
 
     if (state_name == "open")
     {
@@ -489,17 +504,17 @@ public:
 
   double GetCmdValue(const std::string & name) const
   {
-    return cmd_values_.at(cmd_name_to_index_.at(name));
+    return cmd_iface_ptrs_.at(cmd_name_to_index_.at(name))->get_optional<double>().value();
   }
 
   void SetStateValue(const std::string & name, double value)
   {
-    state_values_.at(state_name_to_index_.at(name)) = value;
+    std::ignore = state_iface_ptrs_.at(state_name_to_index_.at(name))->set_value(value);
   }
 
   double GetStateValue(const std::string & name) const
   {
-    return state_values_.at(state_name_to_index_.at(name));
+    return state_iface_ptrs_.at(state_name_to_index_.at(name))->get_optional<double>().value();
   }
 
   controller_interface::return_type UpdateController(double time_seconds = 0.0)
@@ -515,9 +530,7 @@ public:
   // Test related parameters
   std::unique_ptr<TestableGpioToolController> controller_;
 
-  // Mock interface backing storage – must outlive both the loaned interfaces and all update() calls
-  std::vector<double> cmd_values_;
-  std::vector<double> state_values_;
+  // Mock interfaces – must outlive both the loaned interfaces and all update() calls
   std::unordered_map<std::string, size_t> cmd_name_to_index_;
   std::unordered_map<std::string, size_t> state_name_to_index_;
   std::vector<hardware_interface::CommandInterface::SharedPtr> cmd_iface_ptrs_;
