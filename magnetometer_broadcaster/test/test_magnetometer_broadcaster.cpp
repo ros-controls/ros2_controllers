@@ -35,6 +35,7 @@
 #include "controller_interface/test_utils.hpp"
 
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using controller_interface::deactivate_succeeds;
 
@@ -153,6 +154,25 @@ TEST_F(
   ASSERT_EQ(result, controller_interface::return_type::OK);
   ASSERT_TRUE(configure_succeeds(broadcaster));
   ASSERT_TRUE(activate_succeeds(broadcaster));
+}
+
+TEST_F(MagnetometerBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  const auto node_options =
+    create_node_options_with_overriden_parameters({sensor_name_param_, frame_id_param_});
+  const auto result = broadcaster->init(
+    create_ctrl_params(node_options, ros2_control_test_assets::minimal_robot_urdf));
+  ASSERT_EQ(result, controller_interface::return_type::OK);
+
+  ASSERT_TRUE(configure_succeeds(broadcaster));
+  const auto cmd_if_names = broadcaster->command_interface_configuration().names;
+  const auto state_if_names = broadcaster->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, ::testing::SizeIs(3lu));
+
+  ASSERT_TRUE(cleanup_succeeds(broadcaster));
+  ASSERT_TRUE(configure_succeeds(broadcaster));
+  EXPECT_EQ(broadcaster->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(broadcaster->state_interface_configuration().names, state_if_names);
 }
 
 TEST_F(MagnetometerBroadcasterTest, whenBroadcasterIsActiveShouldPublishWithCovarianceSetToZero)

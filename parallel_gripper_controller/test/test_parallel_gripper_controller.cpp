@@ -121,6 +121,22 @@ TEST_F(GripperControllerTest, ConfigureParamsSuccess)
   EXPECT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
 }
 
+TEST_F(GripperControllerTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  this->SetUpController("test_gripper_controller_with_effort_and_velocity");
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = this->controller_->command_interface_configuration().names;
+  const auto state_if_names = this->controller_->state_interface_configuration().names;
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(this->controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(this->controller_->state_interface_configuration().names, state_if_names);
+}
+
 TEST_F(GripperControllerTest, ActivateSuccess)
 {
   this->SetUpController();
