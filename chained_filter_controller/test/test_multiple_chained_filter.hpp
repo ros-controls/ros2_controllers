@@ -28,6 +28,7 @@
 #include "rclcpp/executors/single_threaded_executor.hpp"
 
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 
 using hardware_interface::HW_IF_POSITION;

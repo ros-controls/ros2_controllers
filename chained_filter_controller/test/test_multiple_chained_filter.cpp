@@ -211,3 +211,28 @@ int main(int argc, char ** argv)
   rclcpp::shutdown();
   return result;
 }
+
+TEST_F(MultipleChainedFilterTest, UpdateFilter_config_per_input_after_cleanup_and_configure)
+{
+  SetUpController("test_chained_filter_multiple_interfaces_config_per_input");
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  // the second configure has to use the per-input filter chains again
+  ASSERT_TRUE(configure_succeeds(controller_));
+  auto state_if_exported_conf = controller_->export_state_interfaces();
+  ASSERT_THAT(state_if_exported_conf, SizeIs(2u));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  ASSERT_EQ(
+    controller_->update_and_write_commands(rclcpp::Time(), rclcpp::Duration::from_seconds(0.1)),
+    controller_interface::return_type::OK);
+
+  ASSERT_TRUE(joint_1_pos_->set_value(2.0));
+  ASSERT_TRUE(joint_2_pos_->set_value(2.8));
+  ASSERT_EQ(
+    controller_->update_and_write_commands(rclcpp::Time(), rclcpp::Duration::from_seconds(0.1)),
+    controller_interface::return_type::OK);
+  // same values as in UpdateFilter_multiple_interfaces_config_per_input
+  EXPECT_EQ(state_if_exported_conf[0]->get_optional().value(), 1.55);
+  EXPECT_EQ(state_if_exported_conf[1]->get_optional().value(), 2.5);
+}
