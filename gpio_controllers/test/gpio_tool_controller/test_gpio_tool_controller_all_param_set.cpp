@@ -30,9 +30,7 @@ TEST_F(GpioToolControllerTest, AllParamsSetSuccess)
   setup_parameters();
 
   // configure success.
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::SUCCESS);
 
   RCLCPP_INFO(rclcpp::get_logger("GpioToolControllerTest"), "Setup parameters successfully");
 }
@@ -53,9 +51,7 @@ TEST_F(GpioToolControllerTest, DisengagedCommandInterfacesValuesMismatch)
     {"disengaged.command.interfaces", std::vector<std::string>{"Open_valve", "Close_valve"}});
   controller_->get_node()->set_parameter({"disengaged.command.values", std::vector<double>{1.0}});
 
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::FAILURE);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::FAILURE);
 }
 
 // ---------------------------------------------------------------------------
@@ -75,9 +71,7 @@ TEST_F(GpioToolControllerTest, EngagedCommandInterfacesValuesMismatch)
   controller_->get_node()->set_parameter(
     {"engaged.command.values", std::vector<double>{1.0, 0.0, 0.5}});
 
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::FAILURE);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::FAILURE);
 }
 
 // ---------------------------------------------------------------------------
@@ -98,9 +92,7 @@ TEST_F(GpioToolControllerTest, EngagedStateInterfacesValuesMismatch)
   controller_->get_node()->set_parameter(
     {"engaged.states.close_empty.values", std::vector<double>{1.0}});
 
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::FAILURE);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::FAILURE);
 }
 
 // ---------------------------------------------------------------------------
@@ -125,9 +117,7 @@ TEST_F(GpioToolControllerTest, ConfigurationCommandInterfacesValuesMismatch)
   controller_->get_node()->set_parameter(
     {"configuration_setup.narrow_objects.command_values", std::vector<double>{1.0}});
 
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::FAILURE);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::FAILURE);
 }
 
 // ---------------------------------------------------------------------------
@@ -148,9 +138,7 @@ TEST_F(GpioToolControllerTest, ToolSpecificSensorEmptyInterfaceName)
     {"tool_specific_sensors", std::vector<std::string>{"pressure_sensor"}});
   // sensors_interfaces.pressure_sensor.interface is auto-declared with default "" → FAILURE
 
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::FAILURE);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::FAILURE);
 }
 
 // Test not setting the one param and getting failure
@@ -163,30 +151,22 @@ TEST_F(GpioToolControllerTest, AllParamNotSetFailure)
   // Engaged joint size not equal to Disengaged joint states size
   controller_->get_node()->set_parameter({"engaged_joints", std::vector<std::string>{}});
   controller_->get_node()->set_parameter({"disengaged.joint_states", std::vector<double>{0.0}});
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::FAILURE);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::FAILURE);
 
   controller_->get_node()->set_parameter(
     {"engaged_joints", std::vector<std::string>{"gripper_clamp_jaw"}});
 
   // engaged.close_empty state
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::FAILURE);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::FAILURE);
 
   controller_->get_node()->set_parameter(
     {"engaged.states.close_empty.joint_states", std::vector<double>{0.16}});
 
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::FAILURE);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::FAILURE);
 
   // engaged.close_full state
   controller_->get_node()->set_parameter(
     {"engaged.states.close_full.joint_states", std::vector<double>{0.08}});
 
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::SUCCESS);
 }

@@ -101,6 +101,10 @@ controller_interface::CallbackReturn GpioToolController::on_init()
 controller_interface::CallbackReturn GpioToolController::on_configure(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
+  // A failed configure returns to "unconfigured" without on_cleanup(): always start from empty
+  // data.
+  reset_configured_data();
+
   params_ = param_listener_->get_params();
   bool all_good = true;
 
@@ -354,6 +358,51 @@ controller_interface::InterfaceConfiguration GpioToolController::state_interface
   }
 
   return state_interfaces_config;
+}
+
+controller_interface::CallbackReturn GpioToolController::on_cleanup(
+  const rclcpp_lifecycle::State & /*previous_state*/)
+{
+  reset_configured_data();
+  return controller_interface::CallbackReturn::SUCCESS;
+}
+
+void GpioToolController::reset_configured_data()
+{
+  goal_monitor_timer_.reset();
+  abort_goal_if_active(active_engaging_goal_, "Controller is cleaned up.");
+  abort_goal_if_active(active_config_goal_, "Controller is cleaned up.");
+  engaging_action_server_.reset();
+  config_action_server_.reset();
+  disengaged_service_.reset();
+  engaged_service_.reset();
+  reconfigure_tool_service_.reset();
+  reset_service_.reset();
+
+  // Realtime publishers first, they use the publishers.
+  tool_joint_state_publisher_.reset();
+  interface_publisher_.reset();
+  controller_state_publisher_.reset();
+  t_js_publisher_.reset();
+  if_publisher_.reset();
+  t_s_publisher_.reset();
+
+  command_if_ios_.clear();
+  state_if_ios_.clear();
+  disengaged_gpios_ = ToolTransitionIOs();
+  engaged_gpios_ = ToolTransitionIOs();
+  reconfigure_gpios_ = ToolTransitionIOs();
+  joint_states_values_.clear();
+  joint_state_msg_ = sensor_msgs::msg::JointState();
+  interface_msg_ = DynInterfaceMsg();
+  controller_state_msg_ = ControllerStateMsg();
+
+  set_tool_state(ToolAction::IDLE, GPIOToolTransition::IDLE);
+  reset_halted_.store(false);
+  transition_time_updated_.store(false);
+  target_configuration_.set("");
+  current_state_.set("");
+  current_configuration_.set("");
 }
 
 controller_interface::CallbackReturn GpioToolController::on_activate(

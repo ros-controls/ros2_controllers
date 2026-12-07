@@ -42,10 +42,8 @@ void prepare_for_reconfigure_request(
 {
   std::vector<rclcpp::Parameter> parameters = {
     rclcpp::Parameter("possible_engaged_states", possible_states),
-    rclcpp::Parameter(
-      "configurations", std::vector<std::string>{"narrow_objects", "wide_objects"}),
-    rclcpp::Parameter(
-      "configuration_joints", std::vector<std::string>{"gripper_distance_joint"})};
+    rclcpp::Parameter("configurations", std::vector<std::string>{"narrow_objects", "wide_objects"}),
+    rclcpp::Parameter("configuration_joints", std::vector<std::string>{"gripper_distance_joint"})};
   parameters.insert(parameters.end(), extra_parameters.begin(), extra_parameters.end());
   fx.SetUpController("test_gpio_tool_controller", parameters);
   fx.setup_parameters_with_config();
@@ -193,9 +191,7 @@ TEST_F(GpioToolControllerReconfigureTest, RejectsReconfigureWhenControllerNotAct
      rclcpp::Parameter(
        "configuration_joints", std::vector<std::string>{"gripper_distance_joint"})});
   setup_parameters_with_config();
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::SUCCESS);
   // on_activate() is not called.
 
   auto resp = controller_->call_process_reconfigure_request("narrow_objects");

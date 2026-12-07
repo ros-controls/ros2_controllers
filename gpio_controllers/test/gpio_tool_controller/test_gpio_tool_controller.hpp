@@ -17,6 +17,7 @@
 
 #include <gmock/gmock.h>
 
+#include <algorithm>
 #include <chrono>
 #include <limits>
 #include <memory>
@@ -138,6 +139,10 @@ public:
 
   const std::vector<double> & get_joint_states_values() const { return joint_states_values_; }
 
+  const std::vector<std::string> & get_joint_state_names() const { return joint_state_msg_.name; }
+
+  const DynInterfaceMsg & get_interface_msg() const { return interface_msg_; }
+
   bool has_action_server() const { return engaging_action_server_ != nullptr; }
   bool has_config_action_server() const { return config_action_server_ != nullptr; }
   bool has_disengaged_service() const { return disengaged_service_ != nullptr; }
@@ -181,10 +186,69 @@ public:
   }
 
   // Drives the real LifecycleNode state machine, like the controller_manager does.
+  // Every test configures, cleans up and configures again, like an unload/load in the controller
+  // manager. The second configure must give the same data as the first one.
   controller_interface::CallbackReturn ConfigureController()
   {
-    const auto & state = controller_->configure();
-    return state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE
+    if (controller_->configure().id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
+    {
+      return controller_interface::CallbackReturn::FAILURE;
+    }
+    const auto first = ConfiguredData();
+    ExpectNoDuplicates(first);
+
+    if (
+      controller_->get_node()->cleanup().id() !=
+      lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED)
+    {
+      ADD_FAILURE() << "Cleanup of the controller failed.";
+      return controller_interface::CallbackReturn::FAILURE;
+    }
+    if (controller_->configure().id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
+    {
+      ADD_FAILURE() << "Second configure after cleanup failed.";
+      return controller_interface::CallbackReturn::FAILURE;
+    }
+    const auto second = ConfiguredData();
+    ExpectNoDuplicates(second);
+    EXPECT_EQ(first, second);
+    return controller_interface::CallbackReturn::SUCCESS;
+  }
+
+  // Sorted names that on_configure() fills: command and state interfaces, published joint names,
+  // and interface names of the dynamic_interfaces message.
+  std::vector<std::vector<std::string>> ConfiguredData() const
+  {
+    std::vector<std::vector<std::string>> data = {
+      controller_->command_interface_configuration().names,
+      controller_->state_interface_configuration().names, controller_->get_joint_state_names(),
+      controller_->get_interface_msg().commands.interface_names,
+      controller_->get_interface_msg().states.interface_names};
+    // The order of the interfaces is not defined, the published joint order is.
+    for (size_t i = 0; i < data.size(); ++i)
+    {
+      if (i != 2)
+      {
+        std::sort(data[i].begin(), data[i].end());
+      }
+    }
+    return data;
+  }
+
+  static void ExpectNoDuplicates(const std::vector<std::vector<std::string>> & data)
+  {
+    for (auto names : data)
+    {
+      std::sort(names.begin(), names.end());
+      EXPECT_EQ(std::adjacent_find(names.begin(), names.end()), names.end())
+        << "Duplicated name after configure.";
+    }
+  }
+
+  controller_interface::CallbackReturn CleanupController()
+  {
+    return controller_->get_node()->cleanup().id() ==
+               lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED
              ? controller_interface::CallbackReturn::SUCCESS
              : controller_interface::CallbackReturn::FAILURE;
   }

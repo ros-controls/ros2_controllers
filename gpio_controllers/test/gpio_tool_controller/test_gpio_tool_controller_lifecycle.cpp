@@ -216,3 +216,66 @@ TEST_F(GpioToolControllerLifecycleTest, ConfigurationControlDisabledSkipsConfigC
   EXPECT_NE(controller_->get_current_action(), ToolAction::CANCELING);
   EXPECT_EQ(controller_->get_current_state(), "open");
 }
+
+// ---------------------------------------------------------------------------
+// Issue #214: a failed configure leaves the controller "unconfigured" without
+// on_cleanup(). The next configure must not add the interfaces a second time.
+// ---------------------------------------------------------------------------
+TEST_F(GpioToolControllerLifecycleTest, ConfigureAfterFailedConfigureHasNoDuplicates)
+{
+  SetUpController(
+    "test_gpio_tool_controller",
+    {rclcpp::Parameter("possible_engaged_states", possible_engaged_states)});
+  setup_parameters();
+  controller_->get_node()->set_parameter({"disengaged.command.values", std::vector<double>{1.0}});
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::FAILURE);
+
+  controller_->get_node()->set_parameter(
+    {"disengaged.command.values", std::vector<double>{1.0, 0.0}});
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::SUCCESS);
+
+  // Release_Break_valve, Release_Something, Open_valve, Close_valve
+  EXPECT_EQ(controller_->command_interface_configuration().names.size(), 4u);
+  // Break_Engaged, Opened_signal, Closed_signal, Part_Grasped_signal
+  EXPECT_EQ(controller_->state_interface_configuration().names.size(), 4u);
+  EXPECT_EQ(controller_->get_joint_state_names(), std::vector<std::string>{"gripper_clamp_jaw"});
+}
+
+// ---------------------------------------------------------------------------
+// Issue #214: unload/load in the controller manager. After deactivate, cleanup,
+// configure and activate the controller works like after the first start.
+// ---------------------------------------------------------------------------
+TEST_F(GpioToolControllerLifecycleTest, EngageAfterCleanupAndConfigure)
+{
+  prepare_for_lifecycle(*this, possible_engaged_states, "open");
+  ASSERT_EQ(DeactivateController(), controller_interface::CallbackReturn::SUCCESS);
+  controller_->release_interfaces();
+  ASSERT_EQ(CleanupController(), controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_TRUE(controller_->command_interface_configuration().names.empty());
+  EXPECT_TRUE(controller_->state_interface_configuration().names.empty());
+  EXPECT_FALSE(controller_->has_action_server());
+
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::SUCCESS);
+  SetupInterfaces();
+  SetInitialHardwareState("open");
+  ASSERT_EQ(ActivateController(), controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(controller_->get_current_state(), "open");
+
+  ASSERT_TRUE(controller_->call_process_tool_action_request(ToolAction::ENGAGING, "close").success);
+  // Simulate the hardware: valves switched, brake released.
+  double t = 0.0;
+  for (int i = 0; i < 20 && controller_->get_current_action() != ToolAction::IDLE; ++i)
+  {
+    UpdateController(t += 0.01);
+    if (GetCmdValue("Close_valve") > 0.5)
+    {
+      SetStateValue("Closed_signal", 1.0);
+      SetStateValue("Opened_signal", 0.0);
+    }
+    SetStateValue("Break_Engaged", GetCmdValue("Release_Something") > 0.5 ? 1.0 : 0.0);
+  }
+  EXPECT_EQ(controller_->get_current_action(), ToolAction::IDLE);
+  EXPECT_EQ(controller_->get_current_state(), "close_empty");
+  ASSERT_EQ(controller_->get_joint_states_values().size(), 1u);
+  EXPECT_DOUBLE_EQ(controller_->get_joint_states_values()[0], 0.16);
+}

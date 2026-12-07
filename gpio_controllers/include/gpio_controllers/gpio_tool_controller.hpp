@@ -104,6 +104,14 @@ public:
     const rclcpp_lifecycle::State & previous_state) override;
 
   /**
+   * @brief Clears all data from on_configure().
+   * @param previous_state The previous state of the lifecycle.
+   * @return CallbackReturn indicating success or failure.
+   */
+  controller_interface::CallbackReturn on_cleanup(
+    const rclcpp_lifecycle::State & previous_state) override;
+
+  /**
    * @brief Activates the controller.
    * @param previous_state The previous state of the lifecycle.
    * @return CallbackReturn indicating success or failure.
@@ -298,6 +306,9 @@ private:
    * \returns true if successful, false otherwise. Check the output if error has happened.
    */
   bool prepare_command_and_state_ios();
+
+  // Clears all data that on_configure() fills.
+  void reset_configured_data();
 
   /**
    * @brief Prepares the publishers and services.

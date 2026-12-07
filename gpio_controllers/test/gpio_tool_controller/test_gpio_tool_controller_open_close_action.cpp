@@ -229,9 +229,7 @@ TEST_F(GpioToolControllerRequestTest, RejectsRequestWhenControllerNotActive)
     "test_gpio_tool_controller",
     {rclcpp::Parameter("possible_engaged_states", possible_engaged_states)});
   setup_parameters();
-  ASSERT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(ConfigureController(), controller_interface::CallbackReturn::SUCCESS);
   // on_activate() is not called.
 
   auto resp = controller_->call_process_tool_action_request(ToolAction::ENGAGING, "engaged");
