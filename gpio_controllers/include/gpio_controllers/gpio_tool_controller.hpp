@@ -411,7 +411,7 @@ private:
   template <typename ActionT>
   void update_goal(
     std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> & goal_handle,
-    const std::string & resulting_state_name);
+    const std::string & resulting_name);
 
   template <typename ActionT>
   void abort_goal_if_active(

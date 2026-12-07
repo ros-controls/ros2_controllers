@@ -59,6 +59,19 @@ gpio_tool_controller::ToolAction unpack_action(uint16_t packed)
 
 uint8_t unpack_transition(uint16_t packed) { return static_cast<uint8_t>(packed & 0xFF); }
 
+// The two action results name the resulting state differently.
+void set_resulting_name(
+  control_msgs::action::GPIOToolCommand::Result & result, const std::string & name)
+{
+  result.resulting_state_name = name;
+}
+
+void set_resulting_name(
+  control_msgs::action::SetGPIOToolConfig::Result & result, const std::string & name)
+{
+  result.resulting_config_name = name;
+}
+
 }  // namespace
 
 namespace gpio_tool_controller
@@ -1464,7 +1477,7 @@ void GpioToolController::abort_goal_if_active(
 template <typename ActionT>
 void GpioToolController::update_goal(
   std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> & goal_handle,
-  const std::string & resulting_state_name)
+  const std::string & resulting_name)
 {
   if (!goal_handle)
   {
@@ -1481,7 +1494,7 @@ void GpioToolController::update_goal(
   if (unpack_action(state) == ToolAction::IDLE)
   {
     result->success = true;
-    result->resulting_state_name = resulting_state_name;
+    set_resulting_name(*result, resulting_name);
     result->message = "Tool action successfully executed!";
     goal_handle->succeed(result);
     goal_handle.reset();
@@ -1489,7 +1502,7 @@ void GpioToolController::update_goal(
   else if (unpack_transition(state) == GPIOToolTransition::HALTED)
   {
     result->success = false;
-    result->resulting_state_name = resulting_state_name;
+    set_resulting_name(*result, resulting_name);
     result->message =
       "Tool action canceled or halted! Check the error, reset the tool using '~/reset_halted' "
       "service and set to sensible state.";
