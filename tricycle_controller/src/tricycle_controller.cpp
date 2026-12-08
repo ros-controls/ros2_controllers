@@ -186,22 +186,30 @@ controller_interface::return_type TricycleController::update(
   // Compute wheel velocity and angle
   auto [alpha_write, Ws_write] = twist_to_ackermann(linear_command, angular_command);
 
+  constexpr double kMinAngle = M_PI / 6.0;  // 30 degrees
+  constexpr double kMaxAngle = M_PI_2;      // 90 degrees
+  constexpr double kMinScale = 0.01;
+  constexpr double kPower = 2.0;
+
   // Reduce wheel speed until the target angle has been reached
   double alpha_delta = abs(alpha_write - alpha_read);
-  double scale;
-  if (alpha_delta < M_PI / 6)
+  double scale = 1.0;
+
+  if (alpha_delta <= kMinAngle)
   {
     scale = 1;
   }
-  else if (alpha_delta > M_PI_2)
+  else if (alpha_delta >= kMaxAngle)
   {
     scale = 0.01;
   }
   else
   {
-    // TODO(anyone): find the best function, e.g convex power functions
-    scale = cos(alpha_delta);
+    const double u = (alpha_delta - kMinAngle) / (kMaxAngle - kMinAngle);
+    const double convex = std::pow(1.0 - u, kPower);
+    scale = kMinScale + (1.0 - kMinScale) * convex;
   }
+
   Ws_write *= scale;
 
   auto & last_command = previous_commands_.back();
