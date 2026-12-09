@@ -233,7 +233,7 @@ joint_trajectory_controller:
     stopped_velocity_tolerance: {
       type: double,
       default_value: 0.01,
-      description: "Velocity tolerance for at the end of the trajectory that indicates that controlled system is stopped.",
+      description: "Velocity tolerance at the end of the trajectory that indicates that the controlled system is stopped. Enforced whenever a velocity state interface is present, regardless of the configured command interfaces. Set to 0.0 to disable.",
     }
     goal_time: {
       type: double,
