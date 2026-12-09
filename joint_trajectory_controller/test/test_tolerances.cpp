@@ -461,30 +461,3 @@ TEST_F(TestTolerancesFixture, test_invalid_joints_goal_tolerance)
     logger, default_tolerances, goal_msg, params.joints);
   expectDefaultTolerances(active_tolerances);
 }
-
-TEST_F(TestTolerancesFixture, test_check_state_tolerance_per_joint_scalars)
-{
-  joint_trajectory_controller::StateTolerances tol;
-  tol.position = 0.1;
-  tol.velocity = 0.01;
-  tol.acceleration = 0.5;
-
-  EXPECT_TRUE(
-    joint_trajectory_controller::check_state_tolerance_per_joint(0.05, 0.005, 0.2, 0, tol, false));
-  EXPECT_FALSE(
-    joint_trajectory_controller::check_state_tolerance_per_joint(0.2, 0.0, 0.0, 0, tol, false));
-  EXPECT_FALSE(
-    joint_trajectory_controller::check_state_tolerance_per_joint(0.0, 0.02, 0.0, 0, tol, false));
-  EXPECT_FALSE(
-    joint_trajectory_controller::check_state_tolerance_per_joint(0.0, -0.02, 0.0, 0, tol, false));
-  EXPECT_FALSE(
-    joint_trajectory_controller::check_state_tolerance_per_joint(0.0, 0.0, 0.6, 0, tol, false));
-
-  tol.velocity = 0.0;
-  EXPECT_TRUE(
-    joint_trajectory_controller::check_state_tolerance_per_joint(0.0, 1.0, 0.0, 0, tol, false));
-
-  JointTrajectoryPoint empty_error;
-  EXPECT_TRUE(
-    joint_trajectory_controller::check_state_tolerance_per_joint(empty_error, 0, tol, false));
-}

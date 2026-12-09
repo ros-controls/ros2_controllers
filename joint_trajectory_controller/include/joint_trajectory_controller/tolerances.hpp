@@ -290,20 +290,22 @@ SegmentTolerances get_segment_tolerances(
 }
 
 /**
- * \param error_position Position error to check.
- * \param error_velocity Velocity error to check.
- * \param error_acceleration Acceleration error to check.
- * \param joint_idx Joint index for the state error.
- * \param state_tolerance State tolerance of joint to check errors against.
- * \param show_errors If the joint that violates its tolerance should be output to console. NOT
- * REALTIME if true
- * \return True if errors fulfill \p state_tolerance.
+ * \param state_error State error to check.
+ * \param joint_idx Joint index for the state error
+ * \param state_tolerance State tolerance of joint to check \p state_error against.
+ * \param show_errors If the joint that violate its tolerance should be output to console. NOT
+ * REALTIME if true \return True if \p state_error fulfills \p state_tolerance.
  */
 inline bool check_state_tolerance_per_joint(
-  double error_position, double error_velocity, double error_acceleration, size_t joint_idx,
+  const trajectory_msgs::msg::JointTrajectoryPoint & state_error, size_t joint_idx,
   const StateTolerances & state_tolerance, bool show_errors = false)
 {
   using std::abs;
+  const double error_position = state_error.positions[joint_idx];
+  const double error_velocity =
+    state_error.velocities.empty() ? 0.0 : state_error.velocities[joint_idx];
+  const double error_acceleration =
+    state_error.accelerations.empty() ? 0.0 : state_error.accelerations[joint_idx];
 
   const bool is_valid =
     !(state_tolerance.position > 0.0 && abs(error_position) > state_tolerance.position) &&
@@ -341,28 +343,6 @@ inline bool check_state_tolerance_per_joint(
     }
   }
   return false;
-}
-
-/**
- * \param state_error State error to check.
- * \param joint_idx Joint index for the state error
- * \param state_tolerance State tolerance of joint to check \p state_error against.
- * \param show_errors If the joint that violate its tolerance should be output to console. NOT
- * REALTIME if true \return True if \p state_error fulfills \p state_tolerance.
- */
-inline bool check_state_tolerance_per_joint(
-  const trajectory_msgs::msg::JointTrajectoryPoint & state_error, size_t joint_idx,
-  const StateTolerances & state_tolerance, bool show_errors = false)
-{
-  const double error_position =
-    joint_idx < state_error.positions.size() ? state_error.positions[joint_idx] : 0.0;
-  const double error_velocity =
-    joint_idx < state_error.velocities.size() ? state_error.velocities[joint_idx] : 0.0;
-  const double error_acceleration =
-    joint_idx < state_error.accelerations.size() ? state_error.accelerations[joint_idx] : 0.0;
-
-  return check_state_tolerance_per_joint(
-    error_position, error_velocity, error_acceleration, joint_idx, state_tolerance, show_errors);
 }
 
 }  // namespace joint_trajectory_controller
