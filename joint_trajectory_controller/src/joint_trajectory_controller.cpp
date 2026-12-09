@@ -422,23 +422,34 @@ controller_interface::return_type JointTrajectoryController::update(
           tolerance_violated_while_moving = true;
         }
         // past the final point, check that we end up inside goal tolerance
-        if (
-          !before_last_point && !rt_is_holding_ &&
-          !check_state_tolerance_per_joint(
-            state_error_, index, active_tol_.goal_state_tolerance[index], false /* show_errors */))
+        if (!before_last_point && !rt_is_holding_)
         {
-          outside_goal_tolerance = true;
-
-          if (std::isfinite(active_tol_.goal_time_tolerance))
+          const double goal_error_position =
+            index < state_error_.positions.size() ? state_error_.positions[index] : 0.0;
+          const double goal_error_velocity =
+            (has_velocity_state_interface_ && index < command_next_.velocities.size() &&
+             index < state_current_.velocities.size())
+              ? command_next_.velocities[index] - state_current_.velocities[index]
+              : (index < state_error_.velocities.size() ? state_error_.velocities[index] : 0.0);
+          const double goal_error_acceleration =
+            index < state_error_.accelerations.size() ? state_error_.accelerations[index] : 0.0;
+          if (!check_state_tolerance_per_joint(
+                goal_error_position, goal_error_velocity, goal_error_acceleration, index,
+                active_tol_.goal_state_tolerance[index], false /* show_errors */))
           {
-            // if we exceed goal_time_tolerance set it to aborted
-            if (time_difference > active_tol_.goal_time_tolerance)
+            outside_goal_tolerance = true;
+
+            if (std::isfinite(active_tol_.goal_time_tolerance))
             {
-              within_goal_time = false;
-              // print once, goal will be aborted afterwards
-              check_state_tolerance_per_joint(
-                state_error_, index, active_tol_.goal_state_tolerance[index],
-                true /* show_errors */);
+              // if we exceed goal_time_tolerance set it to aborted
+              if (time_difference > active_tol_.goal_time_tolerance)
+              {
+                within_goal_time = false;
+                // print once, goal will be aborted afterwards
+                check_state_tolerance_per_joint(
+                  goal_error_position, goal_error_velocity, goal_error_acceleration, index,
+                  active_tol_.goal_state_tolerance[index], true /* show_errors */);
+              }
             }
           }
         }
