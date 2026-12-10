@@ -147,6 +147,7 @@ protected:
   SteeringLimiter limiter_steering_;
 
   bool reset();
+  void reset_buffers();
   void halt();
 };
 }  // namespace tricycle_controller
