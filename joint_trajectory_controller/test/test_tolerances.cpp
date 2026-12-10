@@ -59,19 +59,18 @@ protected:
     // Initialize joint_names_ with some test data
     joint_names_ = {"joint1", "joint2", "joint3"};
 
-    // Initialize default_tolerances and params with common setup for all tests
-    // TODO(anyone) fill params and use
-    //    SegmentTolerances get_segment_tolerances(Params const & params) instead
-    default_tolerances.goal_time_tolerance = default_goal_time;
-    default_tolerances.state_tolerance.resize(joint_names_.size());
-    default_tolerances.goal_state_tolerance.resize(joint_names_.size());
-    for (size_t i = 0; i < joint_names_.size(); ++i)
-    {
-      default_tolerances.state_tolerance.at(i).position = 0.1;
-      default_tolerances.goal_state_tolerance.at(i).position = 0.1;
-      default_tolerances.goal_state_tolerance.at(i).velocity = stopped_velocity_tolerance;
-    }
     params.joints = joint_names_;
+    params.constraints.goal_time = default_goal_time;
+    params.constraints.stopped_velocity_tolerance = stopped_velocity_tolerance;
+
+    for (const auto & joint : joint_names_)
+    {
+      auto & joint_constraints = params.constraints.joints_map[joint];
+      joint_constraints.trajectory = 0.1;
+      joint_constraints.goal = 0.1;
+    }
+
+    default_tolerances = joint_trajectory_controller::get_segment_tolerances(logger, params);
   }
 
   void TearDown() override
