@@ -2,6 +2,9 @@
 Changelog for package admittance_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.11.1 (2026-12-05)
+-------------------
+
 6.11.0 (2026-11-30)
 -------------------
 * [admittance_controller] With rmw_zenoh tests abort at exit (`#2772 <https://github.com/ros-controls/ros2_controllers/issues/2772>`_)

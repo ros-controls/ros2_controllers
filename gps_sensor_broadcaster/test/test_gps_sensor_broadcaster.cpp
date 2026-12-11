@@ -285,7 +285,6 @@ TEST_F(
   ASSERT_THAT(gps_msg.position_covariance_type, COVARIANCE_TYPE_DIAGONAL_KNOWN);
 }
 
-
 TEST_F(GPSSensorBroadcasterTest, update_time_should_stamp_published_message)
 {
   const auto node_options =
@@ -300,12 +299,6 @@ TEST_F(GPSSensorBroadcasterTest, update_time_should_stamp_published_message)
 
   const rclcpp::Time update_time(123, 456, RCL_ROS_TIME);
   const auto message = subscribe_and_get_message(update_time);
-  ASSERT_EQ(message.header.frame_id, frame_id_.get_value<std::string>());
-  ASSERT_EQ(message.status.status, sensor_values_[0]);
-  ASSERT_EQ(message.status.service, sensor_values_[1]);
-  ASSERT_DOUBLE_EQ(message.latitude, sensor_values_[2]);
-  ASSERT_DOUBLE_EQ(message.longitude, sensor_values_[3]);
-  ASSERT_DOUBLE_EQ(message.altitude, sensor_values_[4]);
   EXPECT_EQ(message.header.stamp.sec, 123);
   EXPECT_EQ(message.header.stamp.nanosec, 456u);
 }

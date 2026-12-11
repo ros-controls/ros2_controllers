@@ -20,6 +20,7 @@
 
 #include "test_imu_sensor_broadcaster.hpp"
 
+#include <array>
 #include <cmath>
 #include <memory>
 #include <tuple>
@@ -266,6 +267,7 @@ TEST_F(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset)
      rclcpp::Parameter("rotation_offset.yaw", M_PI_2)});
 
   ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  const auto exported_state_interfaces = imu_broadcaster_->export_state_interfaces();
   ASSERT_TRUE(activate_succeeds(imu_broadcaster_));
 
   sensor_msgs::msg::Imu imu_msg;
@@ -298,7 +300,6 @@ TEST_F(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset)
   }
 
   // Check the exported state interfaces
-  const auto exported_state_interfaces = imu_broadcaster_->export_state_interfaces();
   ASSERT_EQ(exported_state_interfaces.size(), 10u);
   const std::string controller_name = imu_broadcaster_->get_node()->get_name();
   ASSERT_EQ(
@@ -371,18 +372,18 @@ TEST_F(IMUSensorBroadcasterTest, ExportedStateInterfacesTrackUpdates)
   ASSERT_THAT(exported_state_interfaces, SizeIs(10u));
   ASSERT_TRUE(activate_succeeds(imu_broadcaster_));
 
-  const std::array<hardware_interface::StateInterface::SharedPtr, 10> input_interfaces = {{
-    imu_orientation_x_, imu_orientation_y_, imu_orientation_z_, imu_orientation_w_,
-    imu_angular_velocity_x_, imu_angular_velocity_y_, imu_angular_velocity_z_,
-    imu_linear_acceleration_x_, imu_linear_acceleration_y_, imu_linear_acceleration_z_}};
+  const std::array<hardware_interface::StateInterface::SharedPtr, 10> input_interfaces = {
+    {imu_orientation_x_, imu_orientation_y_, imu_orientation_z_, imu_orientation_w_,
+     imu_angular_velocity_x_, imu_angular_velocity_y_, imu_angular_velocity_z_,
+     imu_linear_acceleration_x_, imu_linear_acceleration_y_, imu_linear_acceleration_z_}};
 
-  const auto expect_values = [&](const sensor_msgs::msg::Imu & msg,
-                                 const std::array<double, 10> & expected)
+  const auto expect_values =
+    [&](const sensor_msgs::msg::Imu & msg, const std::array<double, 10> & expected)
   {
-    const std::array<double, 10> published = {{
-      msg.orientation.x, msg.orientation.y, msg.orientation.z, msg.orientation.w,
-      msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z,
-      msg.linear_acceleration.x, msg.linear_acceleration.y, msg.linear_acceleration.z}};
+    const std::array<double, 10> published = {
+      {msg.orientation.x, msg.orientation.y, msg.orientation.z, msg.orientation.w,
+       msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z,
+       msg.linear_acceleration.x, msg.linear_acceleration.y, msg.linear_acceleration.z}};
     for (size_t i = 0; i < expected.size(); ++i)
     {
       EXPECT_DOUBLE_EQ(published[i], expected[i]);
