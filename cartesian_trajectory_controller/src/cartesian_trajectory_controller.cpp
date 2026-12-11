@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <memory>
 #include <string>
@@ -388,6 +389,11 @@ bool CartesianTrajectoryController::solve_ik_along_path(
   Eigen::Vector3d target_position;
   Eigen::Quaterniond target_orientation;
   Eigen::VectorXd delta_q = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dof_));
+  Eigen::Isometry3d current;
+  if (!kinematics_->calculate_link_transform(q, tip, current))
+  {
+    return false;
+  }
   for (size_t k = 1; k <= steps; ++k)
   {
     const double t = (k == steps) ? path.duration() : static_cast<double>(k) * dt;
@@ -396,35 +402,58 @@ bool CartesianTrajectoryController::solve_ik_along_path(
       return false;
     }
 
-    Eigen::Isometry3d current;
-    if (!kinematics_->calculate_link_transform(q, tip, current))
+    // Damped least squares always returns a finite step, so only the residual shows that
+    // the target was out of reach or the chain is near a singularity (#2758). One step lags
+    // a moving target slightly; a few more close that lag but never reach an unreachable pose.
+    Eigen::Matrix<double, 7, 1> x_target =
+      to_pose_vector(target_position, target_orientation);
+    double position_error = 0.0;
+    double orientation_error = 0.0;
+    for (int64_t iteration = 0; iteration < ctc_params_.ik.max_iterations; ++iteration)
     {
+      Eigen::Matrix<double, 7, 1> x_current =
+        to_pose_vector(current.translation(), Eigen::Quaterniond(current.rotation()));
+      Eigen::Matrix<double, 6, 1> delta_x;
+      if (
+        !kinematics_->calculate_frame_difference(x_current, x_target, 1.0, delta_x) ||
+        !kinematics_->convert_cartesian_deltas_to_joint_deltas(q, delta_x, tip, delta_q))
+      {
+        return false;
+      }
+      // TODO(vedh1234): respect joint limits and resolve redundancy
+      q += delta_q;
+      if (!q.allFinite() || !kinematics_->calculate_link_transform(q, tip, current))
+      {
+        return false;
+      }
+      position_error = (current.translation() - target_position).norm();
+      orientation_error =
+        Eigen::Quaterniond(current.rotation()).angularDistance(target_orientation);
+      if (
+        position_error <= ctc_params_.ik.position_tolerance &&
+        orientation_error <= ctc_params_.ik.orientation_tolerance)
+      {
+        break;
+      }
+    }
+    if (
+      position_error > ctc_params_.ik.position_tolerance ||
+      orientation_error > ctc_params_.ik.orientation_tolerance)
+    {
+      RCLCPP_WARN(
+        get_node()->get_logger(),
+        "IK did not reach the path at t = %.3f s: position error %.4f m, orientation error "
+        "%.4f rad.",
+        t, position_error, orientation_error);
       return false;
     }
 
-    Eigen::Matrix<double, 7, 1> x_current =
-      to_pose_vector(current.translation(), Eigen::Quaterniond(current.rotation()));
-    Eigen::Matrix<double, 7, 1> x_target = to_pose_vector(target_position, target_orientation);
-    Eigen::Matrix<double, 6, 1> delta_x;
-    if (
-      !kinematics_->calculate_frame_difference(x_current, x_target, 1.0, delta_x) ||
-      !kinematics_->convert_cartesian_deltas_to_joint_deltas(q, delta_x, tip, delta_q))
-    {
-      return false;
-    }
-    // TODO(vedh1234): respect joint limits and resolve redundancy
-    q += delta_q;
-    if (!q.allFinite())
-    {
-      return false;
-    }
     trajectory_msgs::msg::JointTrajectoryPoint jp;
     jp.positions.assign(q.data(), q.data() + dof_);
     jp.time_from_start = rclcpp::Duration::from_seconds(t);
     joint_traj.points.push_back(std::move(jp));
   }
 
-  // TODO(vedh1234): reject the trajectory if IK does not converge
   return true;
 }
 
