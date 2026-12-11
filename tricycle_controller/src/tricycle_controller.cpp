@@ -412,6 +412,7 @@ CallbackReturn TricycleController::on_deactivate(const rclcpp_lifecycle::State &
 {
   subscriber_is_active_ = false;
   halt();
+  reset_buffers();
   return CallbackReturn::SUCCESS;
 }
 
@@ -460,6 +461,19 @@ bool TricycleController::reset()
 
   received_velocity_msg_ptr_.set(nullptr);
   return true;
+}
+
+void TricycleController::reset_buffers()
+{
+  last_command_msg_ = std::make_shared<TwistStamped>();
+  received_velocity_msg_ptr_.set([this](std::shared_ptr<TwistStamped> & stored_value)
+                                 { stored_value = last_command_msg_; });
+
+  std::queue<AckermannDrive> empty_ackermann_drive;
+  const AckermannDrive zero_command;
+  empty_ackermann_drive.emplace(zero_command);
+  empty_ackermann_drive.emplace(zero_command);
+  std::swap(previous_commands_, empty_ackermann_drive);
 }
 
 void TricycleController::halt()
