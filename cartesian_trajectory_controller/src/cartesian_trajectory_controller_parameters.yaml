@@ -65,3 +65,32 @@ cartesian_trajectory_controller:
       gt<>: [0.0],
     }
   }
+  ik:
+    position_tolerance: {
+      type: double,
+      default_value: 0.001,
+      description: "Largest distance in m between the end effector of the IK solution and the
+        resampled Cartesian path. A trajectory that leaves it, e.g. an unreachable target, is
+        rejected.",
+      validation: {
+        gt<>: [0.0],
+      }
+    }
+    orientation_tolerance: {
+      type: double,
+      default_value: 0.01,
+      description: "Largest angle in rad between the end effector orientation of the IK solution
+        and the resampled Cartesian path. A trajectory that leaves it is rejected.",
+      validation: {
+        gt<>: [0.0],
+      }
+    }
+    max_iterations: {
+      type: int,
+      default_value: 3,
+      description: "Damped least-squares steps per resampled point. Stepping stops early once the
+        end effector is within the tolerances.",
+      validation: {
+        gt<>: [0],
+      }
+    }
