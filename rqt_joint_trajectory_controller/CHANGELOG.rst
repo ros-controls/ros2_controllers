@@ -2,6 +2,12 @@
 Changelog for package rqt_joint_trajectory_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.11.1 (2026-12-05)
+-------------------
+* Poll for the rqt_jtc node in test_node_start instead of a fixed sleep (`#2823 <https://github.com/ros-controls/ros2_controllers/issues/2823>`_)
+* rqt-jtc: allow SIGABRT on shutdown for all Python versions (`#2815 <https://github.com/ros-controls/ros2_controllers/issues/2815>`_)
+* Contributors: Christoph Fröhlich
+
 6.11.0 (2026-11-30)
 -------------------
 * rqt-jtc: reuse is_shutdown_context_error when publishing commands (`#2740 <https://github.com/ros-controls/ros2_controllers/issues/2740>`_)
