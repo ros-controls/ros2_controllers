@@ -36,6 +36,10 @@ mecanum_drive_controller
 * Set odometry service added to be used at runtime. (`#2110 <https://github.com/ros-controls/ros2_controllers/pull/2110>`_).
 * On deactivation, setting the wheel commands to ``0.0`` is retried until the command interfaces are free. A failed write to one wheel no longer skips the remaining wheels. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 
+range_sensor_broadcaster
+************************
+* The sensor name, frame ID, radiation type, field of view, and range limits are now read-only parameters.
+
 joint_state_broadcaster
 ************************
 * Make all parameters read-only (the never got re-evaluated after initialization anyways). (`#2064 <https://github.com/ros-controls/ros2_controllers/pull/2064>`_)
