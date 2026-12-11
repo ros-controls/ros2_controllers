@@ -69,11 +69,40 @@ CartesianTrajectory::CartesianTrajectory(
       positions_[i].x(), positions_[i].y(), positions_[i].z(), angles_[i]};
     channels.points[i].time_from_start = rclcpp::Duration::from_seconds(times_[i]);
   }
-  const std::vector<double> start_velocity = {
-    initial_velocity.x(), initial_velocity.y(), initial_velocity.z(), initial_angular_speed};
-  if (!joint_trajectory_controller::fill_cubic_spline_velocities(channels, start_velocity))
+  // A C2 spline through a reversal overshoots it and peaks above the synthesized speed (#2757).
+  // Stop at every knot where the path doubles back and solve each run between stops separately:
+  // C2 inside a run, rest-to-rest at the stops, so the 1.5 peak factor holds again.
+  std::vector<size_t> run_bounds = {0};
+  for (size_t i = 1; i + 1 < positions_.size(); ++i)
   {
-    return;
+    const Eigen::Vector3d incoming = positions_[i] - positions_[i - 1];
+    const Eigen::Vector3d outgoing = positions_[i + 1] - positions_[i];
+    if (incoming.dot(outgoing) < 0.0)
+    {
+      run_bounds.push_back(i);
+    }
+  }
+  run_bounds.push_back(positions_.size() - 1);
+
+  for (size_t r = 0; r + 1 < run_bounds.size(); ++r)
+  {
+    const size_t first = run_bounds[r];
+    const size_t last = run_bounds[r + 1];
+    trajectory_msgs::msg::JointTrajectory run;
+    run.points.assign(channels.points.begin() + first, channels.points.begin() + last + 1);
+    // only the first run continues the current motion; later runs start from a stop
+    const std::vector<double> start_velocity =
+      r == 0 ? std::vector<double>{initial_velocity.x(), initial_velocity.y(), initial_velocity.z(),
+                                   initial_angular_speed}
+             : std::vector<double>(4, 0.0);
+    if (!joint_trajectory_controller::fill_cubic_spline_velocities(run, start_velocity))
+    {
+      return;
+    }
+    for (size_t i = first; i <= last; ++i)
+    {
+      channels.points[i].velocities = run.points[i - first].velocities;
+    }
   }
   for (size_t i = 0; i < positions_.size(); ++i)
   {

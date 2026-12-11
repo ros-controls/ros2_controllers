@@ -223,6 +223,58 @@ TEST(TestCartesianTrajectory, translation_is_smooth_not_staircase)
   EXPECT_NEAR((v_left - v_right).norm(), 0.0, 1e-2);  // continuous velocity at the knot
 }
 
+// Regression test for #2757: synthesized timing must keep the solved multi-waypoint spline under
+// max_cartesian_speed. A long segment followed by a short reversal currently peaks above it,
+// because the 1.5 factor only holds for a single rest-to-rest segment.
+TEST(TestCartesianTrajectory, synthesized_multi_waypoint_timing_respects_speed_limit)
+{
+  const Eigen::Quaterniond identity = Eigen::Quaterniond::Identity();
+  const double max_linear = 0.1;
+  const double max_angular = 0.5;
+
+  // x waypoints from the table in #2757; translation only
+  const std::vector<std::vector<double>> cases = {
+    {0.0, 0.5, 1.0},  // even spacing: stays at the limit today
+    {0.0, 1.0, 0.9},  // long segment, then short reversal: ~0.123 m/s today
+    {0.0, 1.0, 0.99}  // shorter reversal: ~0.128 m/s today
+  };
+
+  for (const auto & xs : cases)
+  {
+    std::vector<double> times = {0.0};
+    std::vector<Eigen::Vector3d> positions;
+    std::vector<Eigen::Quaterniond> orientations;
+    for (const double x : xs)
+    {
+      positions.emplace_back(x, 0.0, 0.0);
+      orientations.push_back(identity);
+    }
+    for (size_t i = 1; i < positions.size(); ++i)
+    {
+      times.push_back(
+        times.back() + cartesian_trajectory_controller::min_segment_duration(
+                         positions[i - 1], identity, positions[i], identity, max_linear,
+                         max_angular, 0.01));
+    }
+    const CartesianTrajectory traj(times, positions, orientations);
+
+    const double dt = 1e-3;
+    double peak_linear = 0.0;
+    Eigen::Vector3d p_prev, p;
+    Eigen::Quaterniond q;
+    ASSERT_TRUE(traj.sample(0.0, p_prev, q));
+    for (double t = dt; t <= traj.duration(); t += dt)
+    {
+      ASSERT_TRUE(traj.sample(t, p, q));
+      peak_linear = std::max(peak_linear, (p - p_prev).norm() / dt);
+      p_prev = p;
+    }
+    EXPECT_LE(peak_linear, max_linear + 1e-6)
+      << "waypoints x = " << xs[0] << " -> " << xs[1] << " -> " << xs[2]
+      << " peak at " << peak_linear << " m/s";
+  }
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
