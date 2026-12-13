@@ -27,12 +27,14 @@ diff_drive_controller
 * Now any tilde ("~") character in ``tf_frame_prefix`` is substituted with node namespace. (`#1997 <https://github.com/ros-controls/ros2_controllers/pull/1997>`_).
 * Set odometry service added to be used at runtime. (`#2096 <https://github.com/ros-controls/ros2_controllers/pull/2096>`_).
 * Removed deprecated parameter ``publish_rate`` and associated rate-limiting logic. (`#2259 <https://github.com/ros-controls/ros2_controllers/pull/2259>`_).
+* On deactivation, setting the wheel commands to ``0.0`` is retried until the command interfaces are free. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 
 mecanum_drive_controller
 *****************************
 * Parameter ``tf_frame_prefix_enable`` got deprecated and will be removed in a future release (`#2063 <https://github.com/ros-controls/ros2_controllers/pull/2063>`_).
 * Now any tilde ("~") character in ``tf_frame_prefix`` is substituted with node namespace. (`#2063 <https://github.com/ros-controls/ros2_controllers/pull/2063>`_).
 * Set odometry service added to be used at runtime. (`#2110 <https://github.com/ros-controls/ros2_controllers/pull/2110>`_).
+* On deactivation, setting the wheel commands to ``0.0`` is retried until the command interfaces are free. A failed write to one wheel no longer skips the remaining wheels. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 
 joint_state_broadcaster
 ************************
@@ -46,6 +48,7 @@ omni_wheel_drive_controller
 * Parameter ``tf_frame_prefix_enable`` got deprecated and will be removed in a future release (`#2073 <https://github.com/ros-controls/ros2_controllers/pull/2073>`_).
 * Now any tilde ("~") character in ``tf_frame_prefix`` is substituted with node namespace. (`#2073 <https://github.com/ros-controls/ros2_controllers/pull/2073>`_).
 * Set odometry service added to be used at runtime. (`#2148 <https://github.com/ros-controls/ros2_controllers/pull/2148>`_).
+* A failed write to one wheel command interface is logged correctly now. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 
 joint_trajectory_controller
 ***************************
@@ -72,6 +75,8 @@ steering_controllers_library
 * Parameter ``tf_frame_prefix`` added with the similar functionality to other controllers. (`#2080 <https://github.com/ros-controls/ros2_controllers/pull/2080>`_).
 * Set odometry service added to be used at runtime. (`#2244 <https://github.com/ros-controls/ros2_controllers/pull/2244>`_).
 * Add reference limiter to the steering controllers library. Its parameters and ``reference_timeout`` can be changed at runtime; ``position_feedback``, ``velocity_rolling_window_size``, ``base_frame_id``, ``odom_frame_id`` and the covariance diagonals are now read-only. The limited reference is published on ``~/cmd_vel_out``. (`#2413 <https://github.com/ros-controls/ros2_controllers/pull/2413>`_).
+* On deactivation, traction commands are set to ``0.0`` instead of ``NaN``, and steering commands keep their last value instead of being set to ``NaN``. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
+* Without a valid reference, ``update()`` no longer blocks until the traction command interfaces are free, but retries in the next cycle. A failed write to one joint no longer skips the remaining joints. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 * Kinematics for single-drive tricycle added. (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
 
 magnetometer_broadcaster
@@ -81,6 +86,7 @@ New package to broadcast ``sensor_msgs/msg/MagneticField`` from state interfaces
 tricycle_controller
 *****************************
 * Deprecated in favor of the new tricycle_steering_controller. (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
+* On deactivation, the steering command keeps its last value instead of being set to ``0.0``. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 
 tricycle_steering_controller
 *****************************
