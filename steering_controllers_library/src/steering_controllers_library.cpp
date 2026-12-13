@@ -102,13 +102,23 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
   }
   else if (odometry_.get_odometry_type() == steering_kinematics::TRICYCLE_CONFIG)
   {
-    if (params_.traction_joints_names.size() != 2)
+    switch (params_.traction_joints_names.size())
     {
-      RCLCPP_ERROR(
-        get_node()->get_logger(),
-        "Tricycle configuration requires exactly two traction joints, but %zu were provided",
-        params_.traction_joints_names.size());
-      return controller_interface::CallbackReturn::ERROR;
+      case 1:
+        odometry_.set_tricycle_nr_traction_wheels(1);
+        set_interface_numbers(2, 2);
+        break;
+      case 2:
+        odometry_.set_tricycle_nr_traction_wheels(2);
+        set_interface_numbers(3, 3);
+        break;
+      default:
+        RCLCPP_ERROR(
+          get_node()->get_logger(),
+          "Tricycle configuration requires one (for single-drive) or two (for dual-drive) traction "
+          "joints, but %zu were provided",
+          params_.traction_joints_names.size());
+        return controller_interface::CallbackReturn::ERROR;
     }
   }
   else if (odometry_.get_odometry_type() == steering_kinematics::ACKERMANN_CONFIG)
@@ -176,13 +186,14 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
     }
     else if (odometry_.get_odometry_type() == steering_kinematics::TRICYCLE_CONFIG)
     {
-      if (params_.traction_joints_state_names.size() != 2)
+      if (params_.traction_joints_state_names.size() != odometry_.get_tricycle_nr_traction_wheels())
       {
         RCLCPP_ERROR(
           get_node()->get_logger(),
-          "Tricycle configuration requires exactly two traction joints, but %zu state interface "
+          "Current tricycle configuration requires exactly %zu traction joints, but %zu state "
+          "interface "
           "names were provided",
-          params_.traction_joints_state_names.size());
+          odometry_.get_tricycle_nr_traction_wheels(), params_.traction_joints_state_names.size());
         return controller_interface::CallbackReturn::ERROR;
       }
     }
@@ -480,15 +491,16 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_activate(
 controller_interface::CallbackReturn SteeringControllersLibrary::on_deactivate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  for (size_t i = 0; i < nr_cmd_itfs_; ++i)
+  // Halt the traction joints. NaN is not used, as some hardware runs motors at full speed on it.
+  // Steering joints keep their last position command: 0.0 would turn the wheels.
+  for (size_t i = 0; i < params_.traction_joints_names.size(); ++i)
   {
-    if (!command_interfaces_[i].set_value(std::numeric_limits<double>::quiet_NaN()))
+    if (!command_interfaces_[i].set_value(0.0, std::numeric_limits<unsigned int>::max()))
     {
       RCLCPP_WARN(
         get_node()->get_logger(),
-        "Failed to set NaN value for command interface '%s' (index %zu) during deactivation.",
+        "Failed to halt traction command interface '%s' (index %zu) during deactivation.",
         command_interfaces_[i].get_name().c_str(), i);
-      return controller_interface::CallbackReturn::SUCCESS;
     }
   }
   return controller_interface::CallbackReturn::SUCCESS;
@@ -625,7 +637,6 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
       if (!command_interfaces_[i].set_value(value))
       {
         RCLCPP_WARN(logger, "Unable to set traction command at index %zu: value = %f", i, value);
-        return controller_interface::return_type::OK;
       }
     }
     for (size_t i = 0; i < params_.steering_joints_names.size(); i++)
@@ -635,18 +646,17 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
       if (!command_interfaces_[i + params_.traction_joints_names.size()].set_value(value))
       {
         RCLCPP_WARN(logger, "Unable to set steering command at index %zu: value = %f", i, value);
-        return controller_interface::return_type::OK;
       }
     }
   }
   else
   {
+    // Default tries only: blocking the realtime loop is worse than retrying in the next cycle.
     for (size_t i = 0; i < params_.traction_joints_names.size(); i++)
     {
-      if (!command_interfaces_[i].set_value(0.0, std::numeric_limits<unsigned int>::max()))
+      if (!command_interfaces_[i].set_value(0.0))
       {
         RCLCPP_WARN(logger, "Unable to set command interface to value 0.0");
-        return controller_interface::return_type::OK;
       }
     }
   }

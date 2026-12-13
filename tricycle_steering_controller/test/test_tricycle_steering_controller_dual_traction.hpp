@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef TEST_TRICYCLE_STEERING_CONTROLLER_HPP_
-#define TEST_TRICYCLE_STEERING_CONTROLLER_HPP_
+#ifndef TEST_TRICYCLE_STEERING_CONTROLLER_DUAL_TRACTION_HPP_
+#define TEST_TRICYCLE_STEERING_CONTROLLER_DUAL_TRACTION_HPP_
 
 #include <gmock/gmock.h>
 
@@ -39,12 +39,12 @@ using ControllerReferenceMsg =
   steering_controllers_library::SteeringControllersLibrary::ControllerTwistReferenceMsg;
 
 // name constants for state interfaces
-using tricycle_steering_controller::STATE_STEER_AXIS;
+using tricycle_steering_controller::STATE_DUAL_TRACTION_STEER_AXIS;
 using tricycle_steering_controller::STATE_TRACTION_LEFT_WHEEL;
 using tricycle_steering_controller::STATE_TRACTION_RIGHT_WHEEL;
 
 // name constants for command interfaces
-using tricycle_steering_controller::CMD_STEER_WHEEL;
+using tricycle_steering_controller::CMD_DUAL_TRACTION_STEER_WHEEL;
 using tricycle_steering_controller::CMD_TRACTION_LEFT_WHEEL;
 using tricycle_steering_controller::CMD_TRACTION_RIGHT_WHEEL;
 
@@ -59,19 +59,20 @@ const double COMMON_THRESHOLD = 1e-6;
 }  // namespace
 
 // subclassing and friending so we can access member variables
-class TestableTricycleSteeringController
+class TestableTricycleSteeringControllerDualTraction
 : public tricycle_steering_controller::TricycleSteeringController
 {
-  FRIEND_TEST(TricycleSteeringControllerTest, all_parameters_set_configure_success);
-  FRIEND_TEST(TricycleSteeringControllerTest, check_exported_interfaces);
-  FRIEND_TEST(TricycleSteeringControllerTest, activate_success);
-  FRIEND_TEST(TricycleSteeringControllerTest, update_success);
-  FRIEND_TEST(TricycleSteeringControllerTest, deactivate_success);
-  FRIEND_TEST(TricycleSteeringControllerTest, reactivate_success);
-  FRIEND_TEST(TricycleSteeringControllerTest, test_update_logic);
-  FRIEND_TEST(TricycleSteeringControllerTest, test_update_logic_chained);
-  FRIEND_TEST(TricycleSteeringControllerTest, publish_status_success);
-  FRIEND_TEST(TricycleSteeringControllerTest, receive_message_and_publish_updated_status);
+  FRIEND_TEST(TricycleSteeringControllerDualTractionTest, all_parameters_set_configure_success);
+  FRIEND_TEST(TricycleSteeringControllerDualTractionTest, check_exported_interfaces);
+  FRIEND_TEST(TricycleSteeringControllerDualTractionTest, activate_success);
+  FRIEND_TEST(TricycleSteeringControllerDualTractionTest, update_success);
+  FRIEND_TEST(TricycleSteeringControllerDualTractionTest, deactivate_success);
+  FRIEND_TEST(TricycleSteeringControllerDualTractionTest, reactivate_success);
+  FRIEND_TEST(TricycleSteeringControllerDualTractionTest, test_update_logic);
+  FRIEND_TEST(TricycleSteeringControllerDualTractionTest, test_update_logic_chained);
+  FRIEND_TEST(TricycleSteeringControllerDualTractionTest, publish_status_success);
+  FRIEND_TEST(
+    TricycleSteeringControllerDualTractionTest, receive_message_and_publish_updated_status);
 
 public:
   controller_interface::CallbackReturn on_configure(
@@ -116,7 +117,7 @@ public:
 
 // We are using template class here for easier reuse of Fixture in specializations of controllers
 template <typename CtrlType>
-class TricycleSteeringControllerFixture : public ::testing::Test
+class TricycleSteeringControllerDualTractionFixture : public ::testing::Test
 {
 public:
   static void SetUpTestCase() {}
@@ -128,7 +129,7 @@ public:
 
     command_publisher_node_ = std::make_shared<rclcpp::Node>("command_publisher");
     command_publisher_ = command_publisher_node_->create_publisher<ControllerReferenceMsg>(
-      "/test_tricycle_steering_controller/reference", rclcpp::SystemDefaultsQoS());
+      "/test_tricycle_steering_controller_dual_traction/reference", rclcpp::SystemDefaultsQoS());
   }
 
   static void TearDownTestCase() {}
@@ -136,7 +137,8 @@ public:
   void TearDown() { controller_.reset(nullptr); }
 
 protected:
-  void SetUpController(const std::string controller_name = "test_tricycle_steering_controller")
+  void SetUpController(
+    const std::string controller_name = "test_tricycle_steering_controller_dual_traction")
   {
     controller_interface::ControllerInterfaceParams params;
     params.controller_name = controller_name;
@@ -165,7 +167,8 @@ protected:
     command_itfs_.emplace_back(
       std::make_shared<hardware_interface::CommandInterface>(
         steering_joints_names_[0], steering_interface_name_));
-    std::ignore = command_itfs_.back()->set_value(joint_command_values_[CMD_STEER_WHEEL]);
+    std::ignore =
+      command_itfs_.back()->set_value(joint_command_values_[CMD_DUAL_TRACTION_STEER_WHEEL]);
     loaned_command_ifs.emplace_back(command_itfs_.back(), nullptr);
 
     std::vector<hardware_interface::LoanedStateInterface> loaned_state_ifs;
@@ -187,7 +190,8 @@ protected:
     state_itfs_.emplace_back(
       std::make_shared<hardware_interface::StateInterface>(
         steering_joints_names_[0], steering_interface_name_));
-    std::ignore = state_itfs_.back()->set_value(joint_state_values_[STATE_STEER_AXIS]);
+    std::ignore =
+      state_itfs_.back()->set_value(joint_state_values_[STATE_DUAL_TRACTION_STEER_AXIS]);
     loaned_state_ifs.emplace_back(state_itfs_.back(), nullptr);
 
     controller_->assign_interfaces(std::move(loaned_command_ifs), std::move(loaned_state_ifs));
@@ -200,7 +204,7 @@ protected:
     rclcpp::Node test_subscription_node("test_subscription_node");
     auto subs_callback = [&](const ControllerStateMsg::SharedPtr cb_msg) { received_msg = cb_msg; };
     auto subscription = test_subscription_node.create_subscription<ControllerStateMsg>(
-      "/test_tricycle_steering_controller/controller_state", 10, subs_callback);
+      "/test_tricycle_steering_controller_dual_traction/controller_state", 10, subs_callback);
     rclcpp::executors::SingleThreadedExecutor executor;
     executor.add_node(test_subscription_node.get_node_base_interface());
 
@@ -290,9 +294,9 @@ protected:
   std::vector<hardware_interface::CommandInterface::SharedPtr> command_itfs_;
 
   // Test related parameters
-  std::unique_ptr<TestableTricycleSteeringController> controller_;
+  std::unique_ptr<TestableTricycleSteeringControllerDualTraction> controller_;
   rclcpp::Node::SharedPtr command_publisher_node_;
   rclcpp::Publisher<ControllerReferenceMsg>::SharedPtr command_publisher_;
 };
 
-#endif  // TEST_TRICYCLE_STEERING_CONTROLLER_HPP_
+#endif  // TEST_TRICYCLE_STEERING_CONTROLLER_DUAL_TRACTION_HPP_
