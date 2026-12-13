@@ -24,6 +24,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -52,6 +53,8 @@ class TestablePidController : public pid_controller::PidController
   FRIEND_TEST(PidControllerTest, check_exported_interfaces);
   FRIEND_TEST(PidControllerTest, activate_success);
   FRIEND_TEST(PidControllerTest, reactivate_success);
+  FRIEND_TEST(PidControllerTest, reset_commands_at_deactivation);
+  FRIEND_TEST(PidControllerTest, do_not_reset_commands_at_deactivation);
   FRIEND_TEST(PidControllerTest, test_update_logic_zero_feedforward_gain);
   FRIEND_TEST(PidControllerTest, test_update_chained_non_zero_feedforward_gain);
   FRIEND_TEST(PidControllerTest, test_update_chained_changing_feedforward_gain);
@@ -167,9 +170,10 @@ protected:
 
     for (size_t i = 0; i < dof_names_.size(); ++i)
     {
-      command_itfs_.emplace_back(
-        std::make_shared<hardware_interface::CommandInterface>(
-          dof_names_[i], command_interface_, &dof_command_values_[i]));
+      auto command_itf =
+        std::make_shared<hardware_interface::CommandInterface>(dof_names_[i], command_interface_);
+      std::ignore = command_itf->set_value(dof_command_values_[i]);
+      command_itfs_.emplace_back(command_itf);
       loaned_command_ifs.emplace_back(command_itfs_.back(), nullptr);
     }
 
@@ -181,9 +185,9 @@ protected:
     {
       for (const auto & dof_name : dof_names_)
       {
-        state_itfs_.emplace_back(
-          std::make_shared<hardware_interface::StateInterface>(
-            dof_name, interface, &dof_state_values_[index]));
+        auto state_itf = std::make_shared<hardware_interface::StateInterface>(dof_name, interface);
+        std::ignore = state_itf->set_value(dof_state_values_[index]);
+        state_itfs_.emplace_back(state_itf);
         loaned_state_ifs.emplace_back(state_itfs_.back(), nullptr);
         ++index;
       }

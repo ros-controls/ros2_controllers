@@ -40,6 +40,7 @@ Controllers for Manipulators and Other Robots
    :titlesonly:
 
    Admittance Controller <../admittance_controller/doc/userdoc.rst>
+   Cartesian Trajectory Controller <../cartesian_trajectory_controller/doc/userdoc.rst>
    Forward Command Controller <../forward_command_controller/doc/userdoc.rst>
    Gpio Command Controller <../gpio_controllers/doc/userdoc.rst>
    Joint Trajectory Controller <../joint_trajectory_controller/doc/userdoc.rst>
@@ -64,6 +65,7 @@ In the sense of ros2_control, broadcasters are still controllers using the same 
    GPS Sensor Broadcaster <../gps_sensor_broadcaster/doc/userdoc.rst>
    State Interfaces Broadcaster <../state_interfaces_broadcaster/doc/userdoc.rst>
    Magnetometer Broadcaster <../magnetometer_broadcaster/doc/userdoc.rst>
+   Battery State Broadcaster <../battery_state_broadcaster/doc/userdoc.rst>
 
 Filters
 **********************

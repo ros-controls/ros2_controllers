@@ -14,14 +14,17 @@
 
 #include "steering_controllers_library/steering_controllers_library.hpp"
 
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "controller_interface/tf_prefix.hpp"
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
+#include "lifecycle_msgs/msg/state.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace
@@ -99,13 +102,23 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
   }
   else if (odometry_.get_odometry_type() == steering_kinematics::TRICYCLE_CONFIG)
   {
-    if (params_.traction_joints_names.size() != 2)
+    switch (params_.traction_joints_names.size())
     {
-      RCLCPP_ERROR(
-        get_node()->get_logger(),
-        "Tricycle configuration requires exactly two traction joints, but %zu were provided",
-        params_.traction_joints_names.size());
-      return controller_interface::CallbackReturn::ERROR;
+      case 1:
+        odometry_.set_tricycle_nr_traction_wheels(1);
+        set_interface_numbers(2, 2);
+        break;
+      case 2:
+        odometry_.set_tricycle_nr_traction_wheels(2);
+        set_interface_numbers(3, 3);
+        break;
+      default:
+        RCLCPP_ERROR(
+          get_node()->get_logger(),
+          "Tricycle configuration requires one (for single-drive) or two (for dual-drive) traction "
+          "joints, but %zu were provided",
+          params_.traction_joints_names.size());
+        return controller_interface::CallbackReturn::ERROR;
     }
   }
   else if (odometry_.get_odometry_type() == steering_kinematics::ACKERMANN_CONFIG)
@@ -173,13 +186,14 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
     }
     else if (odometry_.get_odometry_type() == steering_kinematics::TRICYCLE_CONFIG)
     {
-      if (params_.traction_joints_state_names.size() != 2)
+      if (params_.traction_joints_state_names.size() != odometry_.get_tricycle_nr_traction_wheels())
       {
         RCLCPP_ERROR(
           get_node()->get_logger(),
-          "Tricycle configuration requires exactly two traction joints, but %zu state interface "
+          "Current tricycle configuration requires exactly %zu traction joints, but %zu state "
+          "interface "
           "names were provided",
-          params_.traction_joints_state_names.size());
+          odometry_.get_tricycle_nr_traction_wheels(), params_.traction_joints_state_names.size());
         return controller_interface::CallbackReturn::ERROR;
       }
     }
@@ -450,12 +464,12 @@ SteeringControllersLibrary::on_export_reference_interfaces_list()
 
   auto linear_interface = std::make_shared<hardware_interface::CommandInterface>(
     get_node()->get_name() + std::string("/linear"), hardware_interface::HW_IF_VELOCITY);
-  linear_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+  std::ignore = linear_interface->set_value(std::numeric_limits<double>::quiet_NaN());
   reference_interfaces.push_back(linear_interface);
 
   auto angular_interface = std::make_shared<hardware_interface::CommandInterface>(
     get_node()->get_name() + std::string("/angular"), hardware_interface::HW_IF_VELOCITY);
-  angular_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+  std::ignore = angular_interface->set_value(std::numeric_limits<double>::quiet_NaN());
   reference_interfaces.push_back(angular_interface);
 
   return reference_interfaces;
@@ -477,15 +491,16 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_activate(
 controller_interface::CallbackReturn SteeringControllersLibrary::on_deactivate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  for (size_t i = 0; i < nr_cmd_itfs_; ++i)
+  // Halt the traction joints. NaN is not used, as some hardware runs motors at full speed on it.
+  // Steering joints keep their last position command: 0.0 would turn the wheels.
+  for (size_t i = 0; i < params_.traction_joints_names.size(); ++i)
   {
-    if (!command_interfaces_[i].set_value(std::numeric_limits<double>::quiet_NaN()))
+    if (!command_interfaces_[i].set_value(0.0, std::numeric_limits<unsigned int>::max()))
     {
       RCLCPP_WARN(
         get_node()->get_logger(),
-        "Failed to set NaN value for command interface '%s' (index %zu) during deactivation.",
+        "Failed to halt traction command interface '%s' (index %zu) during deactivation.",
         command_interfaces_[i].get_name().c_str(), i);
-      return controller_interface::CallbackReturn::SUCCESS;
     }
   }
   return controller_interface::CallbackReturn::SUCCESS;
@@ -525,10 +540,12 @@ controller_interface::return_type SteeringControllersLibrary::update_reference_f
   // accept message only if there is no timeout
   if (age_of_last_command <= ref_timeout_ || ref_timeout_ == rclcpp::Duration::from_seconds(0))
   {
-    if (!std::isnan(current_ref_.twist.linear.x) && !std::isnan(current_ref_.twist.linear.y))
+    if (std::isfinite(current_ref_.twist.linear.x) && std::isfinite(current_ref_.twist.angular.z))
     {
-      ordered_exported_reference_interfaces_[0]->set_value(current_ref_.twist.linear.x);
-      ordered_exported_reference_interfaces_[1]->set_value(current_ref_.twist.angular.z);
+      std::ignore =
+        ordered_exported_reference_interfaces_[0]->set_value(current_ref_.twist.linear.x);
+      std::ignore =
+        ordered_exported_reference_interfaces_[1]->set_value(current_ref_.twist.angular.z);
 
       if (ref_timeout_ == rclcpp::Duration::from_seconds(0))
       {
@@ -543,9 +560,9 @@ controller_interface::return_type SteeringControllersLibrary::update_reference_f
   {
     if (!std::isnan(current_ref_.twist.linear.x) && !std::isnan(current_ref_.twist.angular.z))
     {
-      ordered_exported_reference_interfaces_[0]->set_value(
+      std::ignore = ordered_exported_reference_interfaces_[0]->set_value(
         std::numeric_limits<double>::quiet_NaN());
-      ordered_exported_reference_interfaces_[1]->set_value(
+      std::ignore = ordered_exported_reference_interfaces_[1]->set_value(
         std::numeric_limits<double>::quiet_NaN());
 
       current_ref_.twist.linear.x = std::numeric_limits<double>::quiet_NaN();
@@ -583,8 +600,22 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   else
   {
     // store current ref (for open loop odometry) and update odometry
-    last_linear_velocity_ = ref_linear;
-    last_angular_velocity_ = ref_angular;
+    if (std::isfinite(ref_linear))
+    {
+      last_linear_velocity_ = ref_linear;
+    }
+    else
+    {
+      last_linear_velocity_ = 0.0;
+    }
+    if (std::isfinite(ref_angular))
+    {
+      last_angular_velocity_ = ref_angular;
+    }
+    else
+    {
+      last_angular_velocity_ = 0.0;
+    }
     update_odometry(period);
   }
 
@@ -606,7 +637,6 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
       if (!command_interfaces_[i].set_value(value))
       {
         RCLCPP_WARN(logger, "Unable to set traction command at index %zu: value = %f", i, value);
-        return controller_interface::return_type::OK;
       }
     }
     for (size_t i = 0; i < params_.steering_joints_names.size(); i++)
@@ -616,18 +646,17 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
       if (!command_interfaces_[i + params_.traction_joints_names.size()].set_value(value))
       {
         RCLCPP_WARN(logger, "Unable to set steering command at index %zu: value = %f", i, value);
-        return controller_interface::return_type::OK;
       }
     }
   }
   else
   {
+    // Default tries only: blocking the realtime loop is worse than retrying in the next cycle.
     for (size_t i = 0; i < params_.traction_joints_names.size(); i++)
     {
-      if (!command_interfaces_[i].set_value(0.0, std::numeric_limits<unsigned int>::max()))
+      if (!command_interfaces_[i].set_value(0.0))
       {
         RCLCPP_WARN(logger, "Unable to set command interface to value 0.0");
-        return controller_interface::return_type::OK;
       }
     }
   }
@@ -733,12 +762,13 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
         controller_state_msg_.steering_angle_command.push_back(command_interface_value_op.value());
       }
     }
-
     controller_state_publisher_->try_publish(controller_state_msg_);
   }
 
-  ordered_exported_reference_interfaces_[0]->set_value(std::numeric_limits<double>::quiet_NaN());
-  ordered_exported_reference_interfaces_[1]->set_value(std::numeric_limits<double>::quiet_NaN());
+  std::ignore =
+    ordered_exported_reference_interfaces_[0]->set_value(std::numeric_limits<double>::quiet_NaN());
+  std::ignore =
+    ordered_exported_reference_interfaces_[1]->set_value(std::numeric_limits<double>::quiet_NaN());
 
   return controller_interface::return_type::OK;
 }
@@ -774,9 +804,12 @@ bool SteeringControllersLibrary::reset()
 
   last_linear_velocity_ = std::numeric_limits<double>::quiet_NaN();
   last_angular_velocity_ = std::numeric_limits<double>::quiet_NaN();
-  for (auto & interface : reference_interfaces_)
+  for (auto & interface : ordered_exported_reference_interfaces_)
   {
-    interface = std::numeric_limits<double>::quiet_NaN();
+    if (!interface->set_value(std::numeric_limits<double>::quiet_NaN()))
+    {
+      RCLCPP_WARN(get_node()->get_logger(), "Failed to reset reference interface to NaN");
+    }
   }
 
   ref_subscriber_twist_.reset();
