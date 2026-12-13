@@ -310,8 +310,7 @@ controller_interface::CallbackReturn MecanumDriveController::on_configure(
     return controller_interface::CallbackReturn::ERROR;
   }
 
-  // Allocate reference interfaces and reset their values to NaN to catch uninitialized usage.
-  reference_interfaces_.resize(NR_REF_ITFS, std::numeric_limits<double>::quiet_NaN());
+  // Reset the reference interfaces to NaN to catch uninitialized usage.
   reset_buffers();
 
   RCLCPP_INFO(get_node()->get_logger(), "MecanumDriveController configured successfully");
@@ -416,13 +415,13 @@ controller_interface::CallbackReturn MecanumDriveController::on_activate(
 controller_interface::CallbackReturn MecanumDriveController::on_deactivate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  bool value_set_no_error = true;
+  bool set_command_error = false;
   for (size_t i = 0; i < NR_CMD_ITFS; ++i)
   {
-    value_set_no_error &=
-      command_interfaces_[i].set_value(std::numeric_limits<double>::quiet_NaN());
+    set_command_error |=
+      !command_interfaces_[i].set_value(0.0, std::numeric_limits<unsigned int>::max());
   }
-  if (!value_set_no_error)
+  if (set_command_error)
   {
     RCLCPP_ERROR(
       get_node()->get_logger(),
@@ -438,9 +437,13 @@ controller_interface::CallbackReturn MecanumDriveController::on_deactivate(
 
 void MecanumDriveController::reset_buffers()
 {
-  std::fill(
-    reference_interfaces_.begin(), reference_interfaces_.end(),
-    std::numeric_limits<double>::quiet_NaN());
+  for (auto & ref_itf : ordered_exported_reference_interfaces_)
+  {
+    if (!ref_itf->set_value(std::numeric_limits<double>::quiet_NaN()))
+    {
+      RCLCPP_WARN(get_node()->get_logger(), "Failed to reset reference interface to NaN");
+    }
+  }
 
   // Replace the queue with one initialized to two zero entries.
   previous_two_commands_ = std::queue<std::array<double, 3>>(
@@ -530,8 +533,9 @@ controller_interface::return_type MecanumDriveController::update_and_write_comma
     }
     catch (const std::invalid_argument & e)
     {
-      RCLCPP_ERROR(
-        get_node()->get_logger(), "Failed to update speed limiter parameters: %s", e.what());
+      RCLCPP_ERROR_THROTTLE(
+        get_node()->get_logger(), *get_node()->get_clock(), 1000,
+        "Failed to update speed limiter parameters: %s", e.what());
     }
   }
 
@@ -657,25 +661,29 @@ controller_interface::return_type MecanumDriveController::update_and_write_comma
 
     // Set wheels velocities - The joint names are sorted according to the order documented in the
     // header file!
-    const bool value_set_error =
-      command_interfaces_[FRONT_LEFT].set_value(wheel_front_left_vel) &&
-      command_interfaces_[FRONT_RIGHT].set_value(wheel_front_right_vel) &&
-      command_interfaces_[REAR_RIGHT].set_value(wheel_rear_right_vel) &&
-      command_interfaces_[REAR_LEFT].set_value(wheel_rear_left_vel);
+    bool set_command_error = false;
+    set_command_error |= !command_interfaces_[FRONT_LEFT].set_value(wheel_front_left_vel);
+    set_command_error |= !command_interfaces_[FRONT_RIGHT].set_value(wheel_front_right_vel);
+    set_command_error |= !command_interfaces_[REAR_RIGHT].set_value(wheel_rear_right_vel);
+    set_command_error |= !command_interfaces_[REAR_LEFT].set_value(wheel_rear_left_vel);
     RCLCPP_ERROR_EXPRESSION(
-      get_node()->get_logger(), !value_set_error,
+      get_node()->get_logger(), set_command_error,
       "Setting values to command interfaces has failed! "
       "This means that you are maybe blocking the interface in your hardware for too long.");
   }
   else
   {
-    const bool value_set_error =
-      command_interfaces_[FRONT_LEFT].set_value(0.0, std::numeric_limits<unsigned int>::max()) ||
-      command_interfaces_[FRONT_RIGHT].set_value(0.0, std::numeric_limits<unsigned int>::max()) ||
-      command_interfaces_[REAR_RIGHT].set_value(0.0, std::numeric_limits<unsigned int>::max()) ||
-      command_interfaces_[REAR_LEFT].set_value(0.0, std::numeric_limits<unsigned int>::max());
+    previous_two_commands_ = std::queue<std::array<double, 3>>(
+      std::deque<std::array<double, 3>>{{{0.0, 0.0, 0.0}}, {{0.0, 0.0, 0.0}}});
+
+    // Default tries only: blocking the realtime loop is worse than retrying in the next cycle.
+    bool set_command_error = false;
+    set_command_error |= !command_interfaces_[FRONT_LEFT].set_value(0.0);
+    set_command_error |= !command_interfaces_[FRONT_RIGHT].set_value(0.0);
+    set_command_error |= !command_interfaces_[REAR_RIGHT].set_value(0.0);
+    set_command_error |= !command_interfaces_[REAR_LEFT].set_value(0.0);
     RCLCPP_ERROR_EXPRESSION(
-      get_node()->get_logger(), !value_set_error,
+      get_node()->get_logger(), set_command_error,
       "Setting values to command interfaces has failed! "
       "This means that you are maybe blocking the interface in your hardware for too long.");
   }

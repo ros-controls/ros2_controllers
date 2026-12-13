@@ -2,6 +2,31 @@
 Changelog for package tricycle_steering_controller
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.11.1 (2026-12-05)
+-------------------
+* Fix halt safety: accumulate errors across all joints (`#2468 <https://github.com/ros-controls/ros2_controllers/issues/2468>`_)
+* Contributors: Yuchen Fan
+
+6.11.0 (2026-11-30)
+-------------------
+* Integrate tricycle_controller into steering_controller_library (`#1695 <https://github.com/ros-controls/ros2_controllers/issues/1695>`_)
+* Contributors: Christoph Fröhlich
+
+6.10.1 (2026-11-04)
+-------------------
+
+6.10.0 (2026-10-05)
+-------------------
+* test: cleanup controller fixture member variables (`#2562 <https://github.com/ros-controls/ros2_controllers/issues/2562>`_)
+* Contributors: Akshat Guduru
+
+6.9.0 (2026-08-12)
+------------------
+* fix(steering_controllers): handle NaN/Inf values in odometry update (`#2083 <https://github.com/ros-controls/ros2_controllers/issues/2083>`_)
+* Use new Command/State Interfaces API for tests (`#2476 <https://github.com/ros-controls/ros2_controllers/issues/2476>`_)
+* Use new chainable controller exports API (`#2350 <https://github.com/ros-controls/ros2_controllers/issues/2350>`_)
+* Contributors: Ishan Pathak, Sai Kishor Kothakota
+
 6.8.0 (2026-07-01)
 ------------------
 * Final test cleanup - call appropriate lifecycle transitions (`#2429 <https://github.com/ros-controls/ros2_controllers/issues/2429>`_)

@@ -17,6 +17,7 @@
 #include "omni_wheel_drive_controller/omni_wheel_drive_controller.hpp"
 
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -344,9 +345,8 @@ controller_interface::return_type OmniWheelDriveController::update_and_write_com
     // Update odometry
     if (params_.open_loop)
     {
-      odometry_updated = odometry_.try_update_open_loop(
-        reference_interfaces_[0], reference_interfaces_[1], reference_interfaces_[2],
-        period.seconds());
+      odometry_updated =
+        odometry_.try_update_open_loop(ref_linear_x, ref_linear_y, ref_angular_z, period.seconds());
     }
     else
     {
@@ -442,7 +442,7 @@ controller_interface::CallbackReturn OmniWheelDriveController::on_error(
 
 void OmniWheelDriveController::compute_and_set_wheel_velocities()
 {
-  bool set_command_result = true;
+  bool set_command_error = false;
 
   const auto ref_0 = ordered_exported_reference_interfaces_[0]->get_optional<double>();
   const auto ref_1 = ordered_exported_reference_interfaces_[1]->get_optional<double>();
@@ -454,7 +454,7 @@ void OmniWheelDriveController::compute_and_set_wheel_velocities()
   double angle_bw_wheels = (2 * M_PI) / static_cast<double>(registered_wheel_handles_.size());
   for (size_t i = 0; i < static_cast<size_t>(registered_wheel_handles_.size()); ++i)
   {
-    set_command_result &= registered_wheel_handles_[i].velocity.get().set_value(
+    set_command_error |= !registered_wheel_handles_[i].velocity.get().set_value(
       ((std::sin((angle_bw_wheels * static_cast<double>(i)) + params_.wheel_offset) *
         ref_linear_x) -
        (std::cos((angle_bw_wheels * static_cast<double>(i)) + params_.wheel_offset) *
@@ -465,7 +465,7 @@ void OmniWheelDriveController::compute_and_set_wheel_velocities()
 
   rclcpp::Logger logger = get_node()->get_logger();
   RCLCPP_DEBUG_EXPRESSION(
-    logger, !set_command_result, "Unable to set the command to one of the command handles!");
+    logger, set_command_error, "Unable to set the command to one of the command handles!");
 }
 
 void OmniWheelDriveController::set_odometry(
@@ -557,15 +557,16 @@ controller_interface::CallbackReturn OmniWheelDriveController::configure_wheel_h
 
 void OmniWheelDriveController::halt()
 {
-  bool set_command_result = true;
+  bool set_command_error = false;
   for (const WheelHandle & wheel_handle : registered_wheel_handles_)
   {
-    set_command_result |=
-      wheel_handle.velocity.get().set_value(0.0, std::numeric_limits<unsigned int>::max());
+    set_command_error |=
+      !wheel_handle.velocity.get().set_value(0.0, std::numeric_limits<unsigned int>::max());
   }
-  rclcpp::Logger logger = get_node()->get_logger();
-  RCLCPP_DEBUG_EXPRESSION(
-    logger, !set_command_result, "Unable to set the command to one of the command handles!");
+  if (set_command_error)
+  {
+    RCLCPP_WARN(get_node()->get_logger(), "Unable to set halt command for one of the wheels.");
+  }
 }
 
 void OmniWheelDriveController::reset_buffers()

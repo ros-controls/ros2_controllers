@@ -13,6 +13,8 @@ See the parameter section for instructions on configuring a filter chain with an
 
 The controller is a wrapper around ``ForceTorqueSensor`` semantic component (see ``controller_interface`` package).
 
+The broadcaster is chainable: it exports a state interface for each configured force/torque axis, which is updated every cycle with the same values as the unfiltered ``wrench`` topic (i.e., after applying ``offset`` and ``multiplier``, but before the filter chain).
+
 Parameters
 ^^^^^^^^^^^
 This controller uses the `generate_parameter_library <https://github.com/PickNikRobotics/generate_parameter_library>`_ to handle its parameters. The parameter `definition file located in the src folder <https://github.com/ros-controls/ros2_controllers/blob/{REPOS_FILE_BRANCH}/force_torque_sensor_broadcaster/src/force_torque_sensor_broadcaster_parameters.yaml>`_ contains descriptions for all the parameters used by the controller.

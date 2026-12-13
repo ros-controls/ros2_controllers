@@ -141,9 +141,9 @@ TEST_F(AckermannSteeringControllerTest, reactivate_success)
   ASSERT_TRUE(configure_succeeds(controller_));
   ASSERT_TRUE(activate_succeeds(controller_));
   ASSERT_TRUE(deactivate_succeeds(controller_));
-  ASSERT_TRUE(std::isnan(controller_->command_interfaces_[0].get_optional().value()));
+  ASSERT_EQ(controller_->command_interfaces_[0].get_optional().value(), 0.0);
   ASSERT_TRUE(activate_succeeds(controller_));
-  ASSERT_TRUE(std::isnan(controller_->command_interfaces_[0].get_optional().value()));
+  ASSERT_EQ(controller_->command_interfaces_[0].get_optional().value(), 0.0);
 
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
@@ -208,8 +208,8 @@ TEST_F(AckermannSteeringControllerTest, test_update_logic_chained)
   ASSERT_TRUE(activate_succeeds(controller_));
   ASSERT_TRUE(controller_->is_in_chained_mode());
 
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(0.1);
-  controller_->ordered_exported_reference_interfaces_[1]->set_value(0.2);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(0.1));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(0.2));
 
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
