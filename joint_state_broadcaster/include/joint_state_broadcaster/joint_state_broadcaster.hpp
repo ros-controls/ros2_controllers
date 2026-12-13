@@ -110,12 +110,9 @@ protected:
     realtime_joint_state_publisher_;
   sensor_msgs::msg::JointState joint_state_msg_;
 
-  //  For the JointState format, we use a map to buffer values in for easier lookup.
-  //  Interface names here are the source interface names, so a mapped custom
-  //  interface never collapses with a real standard interface in DynamicJointState.
-  //  JointState slots are resolved at init time (see init_joint_state_msg()): a real
-  //  standard interface owns its slot when it exists and is not itself remapped,
-  //  otherwise the interface mapped onto the field owns it.
+  //  For the DynamicJointState format, we use a map to buffer values in for easier lookup
+  //  This allows to preserve whatever order or names/interfaces were initialized.
+  //  Keyed by source interface names; JointState slots are resolved in init_joint_state_msg().
   std::unordered_map<std::string, std::unordered_map<std::string, double>> name_if_value_mapping_;
   std::shared_ptr<rclcpp::Publisher<control_msgs::msg::DynamicJointState>>
     dynamic_joint_state_publisher_;
