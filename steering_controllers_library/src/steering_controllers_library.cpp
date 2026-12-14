@@ -640,12 +640,14 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
     ref_timeout_ns_.store(ref_timeout_.nanoseconds());
     try
     {
-      limiter_linear_->set_params(
+      // Assign fresh limiters instead of set_params(), which never re-enables a limit that was
+      // disabled (NaN) before. RateLimiter holds plain values, so this does not allocate.
+      *limiter_linear_ = control_toolbox::RateLimiter<double>(
         params_.linear.x.min_velocity, params_.linear.x.max_velocity,
         params_.linear.x.max_acceleration_reverse, params_.linear.x.max_acceleration,
         params_.linear.x.max_deceleration, params_.linear.x.max_deceleration_reverse,
         params_.linear.x.min_jerk, params_.linear.x.max_jerk);
-      limiter_angular_->set_params(
+      *limiter_angular_ = control_toolbox::RateLimiter<double>(
         params_.angular.z.min_velocity, params_.angular.z.max_velocity,
         params_.angular.z.max_acceleration_reverse, params_.angular.z.max_acceleration,
         params_.angular.z.max_deceleration, params_.angular.z.max_deceleration_reverse,

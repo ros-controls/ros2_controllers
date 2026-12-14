@@ -802,6 +802,34 @@ TEST_F(SteeringControllersLibraryTest, test_jerk_limiter_restarts_from_rest_afte
   EXPECT_NEAR(controller_->last_linear_velocity_, 10.0 * dt * dt, 1e-9);
 }
 
+TEST_F(SteeringControllersLibraryTest, test_limits_enabled_at_runtime_from_nan)
+{
+  // Defaults are NaN, i.e. no limits are set at configure time.
+  SetUpController("test_steering_controllers_library", controller_->define_custom_node_options());
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->set_chained_mode(true);
+  controller_->export_reference_interfaces();
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  ASSERT_TRUE(controller_->get_node()
+                ->set_parameter(rclcpp::Parameter("linear.x.max_acceleration", 2.0))
+                .successful);
+  ASSERT_TRUE(controller_->get_node()
+                ->set_parameter(rclcpp::Parameter("angular.z.max_acceleration", 1.0))
+                .successful);
+
+  const double dt = 0.01;
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(1.0));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(1.0));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(dt)),
+    controller_interface::return_type::OK);
+
+  EXPECT_NEAR(controller_->last_linear_velocity_, 2.0 * dt, 1e-9);
+  EXPECT_NEAR(controller_->last_angular_velocity_, 1.0 * dt, 1e-9);
+}
+
 TEST_F(SteeringControllersLibraryTest, test_infinite_chained_reference_is_ignored)
 {
   auto node_options = controller_->define_custom_node_options();
