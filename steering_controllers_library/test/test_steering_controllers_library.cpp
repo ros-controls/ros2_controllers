@@ -764,6 +764,44 @@ TEST_F(SteeringControllersLibraryTest, test_limiter_applies_jerk_and_angular_lim
   EXPECT_NEAR(controller_->last_angular_velocity_, 2 * 1.0 * dt, 1e-9);
 }
 
+TEST_F(SteeringControllersLibraryTest, test_jerk_limiter_restarts_from_rest_after_reference_gap)
+{
+  auto node_options = controller_->define_custom_node_options();
+  node_options.append_parameter_override("linear.x.max_jerk", rclcpp::ParameterValue(10.0));
+  node_options.append_parameter_override("linear.x.min_jerk", rclcpp::ParameterValue(-10.0));
+  SetUpController("test_steering_controllers_library", node_options);
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->set_chained_mode(true);
+  controller_->export_reference_interfaces();
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const double dt = 0.01;
+  auto update_with = [&](double linear_ref, double angular_ref)
+  {
+    ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(linear_ref));
+    ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(angular_ref));
+    ASSERT_EQ(
+      controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(dt)),
+      controller_interface::return_type::OK);
+  };
+
+  for (int i = 0; i < 10; ++i)
+  {
+    update_with(1.0, 0.0);
+  }
+  ASSERT_GT(controller_->last_linear_velocity_, 0.0);
+
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  update_with(nan, nan);
+  ASSERT_DOUBLE_EQ(controller_->last_linear_velocity_, 0.0);
+
+  // The robot stopped, so the jerk limiter must start from rest (v = j*dt^2) instead of
+  // extrapolating the deceleration of the gap into a reverse command.
+  update_with(1.0, 0.0);
+  EXPECT_NEAR(controller_->last_linear_velocity_, 10.0 * dt * dt, 1e-9);
+}
+
 TEST_F(SteeringControllersLibraryTest, test_infinite_chained_reference_is_ignored)
 {
   auto node_options = controller_->define_custom_node_options();

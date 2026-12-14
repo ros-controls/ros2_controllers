@@ -683,9 +683,14 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
     limiter_linear_->limit(linear_command, last_linear, second_to_last_linear, period.seconds());
     limiter_angular_->limit(
       angular_command, last_angular, second_to_last_angular, period.seconds());
+    previous_two_commands_ = {{previous_two_commands_.back(), {{linear_command, angular_command}}}};
   }
-  // Record the zero command on a reference gap too, so the next reference ramps up from the stop.
-  previous_two_commands_ = {{previous_two_commands_.back(), {{linear_command, angular_command}}}};
+  else
+  {
+    // A reference gap stops the robot at once: clear both samples so the next reference ramps up
+    // from rest. A stale sample would make the jerk limiter extrapolate the stop into reverse.
+    previous_two_commands_ = {};
+  }
 
   // store limited command for open loop odometry (zero if there is no valid reference)
   last_linear_velocity_ = linear_command;
