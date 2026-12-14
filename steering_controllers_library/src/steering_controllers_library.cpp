@@ -665,7 +665,8 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   const double ref_linear = ref_0.value_or(std::numeric_limits<double>::quiet_NaN());
   const double ref_angular = ref_1.value_or(std::numeric_limits<double>::quiet_NaN());
 
-  const bool has_reference = !std::isnan(ref_linear) && !std::isnan(ref_angular);
+  // isfinite: chained references bypass the finite check of the topic callback.
+  const bool has_reference = std::isfinite(ref_linear) && std::isfinite(ref_angular);
   double linear_command = 0.0;
   double angular_command = 0.0;
 

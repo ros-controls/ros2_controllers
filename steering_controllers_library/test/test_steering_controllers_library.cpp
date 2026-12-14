@@ -764,6 +764,32 @@ TEST_F(SteeringControllersLibraryTest, test_limiter_applies_jerk_and_angular_lim
   EXPECT_NEAR(controller_->last_angular_velocity_, 2 * 1.0 * dt, 1e-9);
 }
 
+TEST_F(SteeringControllersLibraryTest, test_infinite_chained_reference_is_ignored)
+{
+  auto node_options = controller_->define_custom_node_options();
+  node_options.append_parameter_override("open_loop", true);
+  SetUpController("test_steering_controllers_library", node_options);
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->set_chained_mode(true);
+  controller_->export_reference_interfaces();
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  // Chained references bypass the finite check of the topic callback.
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(
+    std::numeric_limits<double>::infinity()));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  EXPECT_DOUBLE_EQ(controller_->last_linear_velocity_, 0.0);
+  EXPECT_DOUBLE_EQ(controller_->last_angular_velocity_, 0.0);
+  EXPECT_TRUE(std::isfinite(controller_->odometry_.get_x()));
+  EXPECT_DOUBLE_EQ(
+    controller_->command_interfaces_[CMD_TRACTION_RIGHT_WHEEL].get_optional().value(), 0.0);
+}
+
 TEST_F(SteeringControllersLibraryTest, reference_callback_uses_runtime_updated_timeout)
 {
   SetUpController("test_steering_controllers_library");
