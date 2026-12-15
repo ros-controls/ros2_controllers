@@ -103,6 +103,7 @@ protected:
   realtime_tools::RealtimeThreadSafeBox<ControllerTwistReferenceMsg> input_ref_;
   // save the last reference in case of unable to get value from box
   ControllerTwistReferenceMsg current_ref_;
+  bool reference_timed_out_ = false;
   rclcpp::Duration ref_timeout_ = rclcpp::Duration::from_seconds(0.0);  // 0ms
   // Copy of ref_timeout_ for reference_callback(), which runs on the executor thread while the
   // update loop may change the timeout at runtime.
@@ -157,6 +158,7 @@ protected:
   // last velocity commands for open loop odometry
   double last_linear_velocity_ = 0.0;
   double last_angular_velocity_ = 0.0;
+  std::vector<double> last_traction_commands_;
 
   // Speed limiters
   std::unique_ptr<control_toolbox::RateLimiter<double>> limiter_linear_;
