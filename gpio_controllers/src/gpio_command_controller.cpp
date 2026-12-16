@@ -15,7 +15,6 @@
 #include "gpio_controllers/gpio_command_controller.hpp"
 
 #include <algorithm>
-#include <optional>
 
 #include "controller_interface/helpers.hpp"
 #include "hardware_interface/component_parser.hpp"
@@ -420,21 +419,8 @@ void GpioCommandController::apply_state_value(
     state_msg.interface_values[gpio_index].interface_names[interface_index];
   try
   {
-    const auto & state_interface = state_interfaces_map_.at(interface_name).get();
-    // The message carries doubles only, so bool interfaces are published as 0.0/1.0
-    std::optional<double> state_msg_interface_value_op;
-    if (state_interface.get_data_type() == hardware_interface::HandleDataType::BOOL)
-    {
-      const auto bool_value_op = state_interface.get_optional<bool>();
-      if (bool_value_op.has_value())
-      {
-        state_msg_interface_value_op = static_cast<double>(bool_value_op.value());
-      }
-    }
-    else
-    {
-      state_msg_interface_value_op = state_interface.get_optional();
-    }
+    const auto state_msg_interface_value_op =
+      state_interfaces_map_.at(interface_name).get().get_optional_as_double();
 
     if (!state_msg_interface_value_op.has_value())
     {
