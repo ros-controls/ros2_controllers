@@ -374,7 +374,9 @@ void GpioCommandController::apply_command(
 
   try
   {
-    if (!command_interfaces_map_.at(full_command_interface_name).get().set_value(command_value))
+    auto & command_interface = command_interfaces_map_.at(full_command_interface_name).get();
+    if (!command_interface.set_value(
+          command_interface.get_data_type().cast_from_double(command_value)))
     {
       RCLCPP_WARN(
         get_node()->get_logger(), "Unable to set the command for interface '%s' with value '%f'.",
