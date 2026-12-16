@@ -92,6 +92,12 @@ public:
   using SteeringControllerStateMsg = control_msgs::msg::SteeringControllerStatus;
 
 protected:
+  /**
+   * \brief Reset the reference interfaces, the limiter history and the subscriber reference.
+   *
+   * Does not block: if the subscriber reference is locked, it is reset in the next
+   * update_reference_from_subscribers() instead.
+   */
   void reset_buffers();
   controller_interface::CallbackReturn set_interface_numbers(
     size_t nr_state_itfs, size_t nr_cmd_itfs, size_t nr_ref_itfs);
@@ -101,6 +107,9 @@ protected:
 
   // the RT Box containing the command message
   realtime_tools::RealtimeThreadSafeBox<ControllerTwistReferenceMsg> input_ref_;
+  // set when reset_buffers() could not clear input_ref_ without blocking; the box may then still
+  // hold a reference from before the reset, which must not be used
+  std::atomic<bool> reference_reset_pending_{false};
   // save the last reference in case of unable to get value from box
   ControllerTwistReferenceMsg current_ref_;
   rclcpp::Duration ref_timeout_ = rclcpp::Duration::from_seconds(0.0);  // 0ms

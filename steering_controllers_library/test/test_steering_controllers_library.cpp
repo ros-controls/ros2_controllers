@@ -461,6 +461,49 @@ TEST_F(SteeringControllersLibraryTest, no_reference_halt_in_update_does_not_bloc
   EXPECT_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
 }
 
+TEST_F(SteeringControllersLibraryTest, activate_does_not_block_on_locked_reference_box)
+{
+  SetUpController();
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+
+  // Simulate reference_callback() holding the box while it stores a reference from before the
+  // activation. Lifecycle transitions run in the realtime loop, so they must not wait for it.
+  std::promise<void> locked;
+  std::promise<void> release;
+  auto holder = std::async(
+    std::launch::async,
+    [&]()
+    {
+      return controller_->input_ref_.try_set(
+        [&](ControllerReferenceMsg & msg)
+        {
+          msg.header.stamp = controller_->get_node()->now();
+          msg.twist.linear.x = 1.0;
+          msg.twist.angular.z = 0.0;
+          locked.set_value();
+          release.get_future().wait();
+        });
+    });
+  locked.get_future().wait();
+
+  auto activate_result =
+    std::async(std::launch::async, [this]() { return activate_succeeds(controller_); });
+  const bool returned =
+    activate_result.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+  release.set_value();
+  ASSERT_TRUE(holder.get());
+  EXPECT_TRUE(returned) << "on_activate() blocked on the locked reference box";
+  ASSERT_TRUE(activate_result.get());
+
+  // The reference stored before the activation must not be used.
+  ASSERT_EQ(
+    controller_->update(controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_EQ(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
+}
+
 TEST_F(
   SteeringControllersLibraryTest, normal_update_set_value_failure_still_updates_other_interfaces)
 {

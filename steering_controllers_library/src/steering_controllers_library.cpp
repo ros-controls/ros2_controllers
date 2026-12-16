@@ -537,7 +537,9 @@ void SteeringControllersLibrary::reset_buffers()
   previous_two_commands_ = {};
 
   reset_controller_reference_msg(current_ref_, get_node());
-  input_ref_.set(current_ref_);
+  // Lifecycle transitions run in the realtime loop: don't wait for reference_callback(), retry in
+  // update_reference_from_subscribers() instead.
+  reference_reset_pending_.store(!input_ref_.try_set(current_ref_));
 }
 
 controller_interface::CallbackReturn SteeringControllersLibrary::on_deactivate(
@@ -583,10 +585,18 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_error(
 controller_interface::return_type SteeringControllersLibrary::update_reference_from_subscribers(
   const rclcpp::Time & time, const rclcpp::Duration & /*period*/)
 {
-  auto current_ref_op = input_ref_.try_get();
-  if (current_ref_op.has_value())
+  if (reference_reset_pending_.load())
   {
-    current_ref_ = current_ref_op.value();
+    // current_ref_ still holds the reset reference, the boxed one is from before the reset
+    reference_reset_pending_.store(!input_ref_.try_set(current_ref_));
+  }
+  else
+  {
+    auto current_ref_op = input_ref_.try_get();
+    if (current_ref_op.has_value())
+    {
+      current_ref_ = current_ref_op.value();
+    }
   }
 
   const auto age_of_last_command = time - current_ref_.header.stamp;
