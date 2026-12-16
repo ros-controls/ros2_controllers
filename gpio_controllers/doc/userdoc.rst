@@ -16,7 +16,7 @@ Description of controller's interfaces
 - ``/<controller_name>/gpio_states`` [``control_msgs/msg/DynamicInterfaceGroupValues``]: Publishes all state interfaces of the given GPIO interfaces.
 - ``/<controller_name>/commands`` [``control_msgs/msg/DynamicInterfaceGroupValues``]:  A subscriber for configured command interfaces.
 
-The messages carry ``double`` values only. Commands are converted to the data type of the command interface, e.g. ``bool`` (any non-zero value is ``true``) or ``uint8``; a value out of the range of that type is not applied. State interfaces of type ``double`` and ``bool`` are supported, ``bool`` states are published as ``0.0``/``1.0``.
+The messages carry ``double`` values only. Commands are converted to the data type of the command interface, e.g. ``bool`` (any non-zero value is ``true``) or ``uint8``; a value out of the range of that type is not applied. States of any data type castable to double are published converted to double, e.g. ``bool`` as ``0.0``/``1.0``; ``int64`` and ``uint64`` are not supported.
 
 
 Parameters
