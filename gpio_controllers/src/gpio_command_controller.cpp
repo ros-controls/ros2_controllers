@@ -374,7 +374,13 @@ void GpioCommandController::apply_command(
 
   try
   {
-    if (!command_interfaces_map_.at(full_command_interface_name).get().set_value(command_value))
+    auto & command_interface = command_interfaces_map_.at(full_command_interface_name).get();
+    // The message carries doubles only, so bool interfaces get the value converted
+    const bool success =
+      command_interface.get_data_type() == hardware_interface::HandleDataType::BOOL
+        ? command_interface.set_value(command_value != 0.0)
+        : command_interface.set_value(command_value);
+    if (!success)
     {
       RCLCPP_WARN(
         get_node()->get_logger(), "Unable to set the command for interface '%s' with value '%f'.",
