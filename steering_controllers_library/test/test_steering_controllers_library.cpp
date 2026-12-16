@@ -957,9 +957,11 @@ TEST_F(SteeringControllersLibraryTest, configure_time_parameters_are_read_only)
   ASSERT_TRUE(activate_succeeds(controller_));
 
   // These are only applied on configure (claimed interfaces, odometry window, message headers),
-  // so a runtime change would silently diverge from the running controller.
+  // so a runtime change would silently diverge from the running controller. open_loop: wheel
+  // position history is not refreshed in open-loop, so resuming feedback would jump the pose.
   const std::vector<rclcpp::Parameter> configure_time_params = {
     rclcpp::Parameter("position_feedback", !controller_->params_.position_feedback),
+    rclcpp::Parameter("open_loop", !controller_->params_.open_loop),
     rclcpp::Parameter("velocity_rolling_window_size", 3),
     rclcpp::Parameter("base_frame_id", "other_base"),
     rclcpp::Parameter("odom_frame_id", "other_odom"),

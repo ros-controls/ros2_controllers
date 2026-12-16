@@ -55,7 +55,7 @@ steering_controllers_library:
     type: bool,
     default_value: false,
     description: "Choose if open-loop or not (feedback) is used for odometry calculation.",
-    read_only: false,
+    read_only: true,
   }
 
   reduce_wheel_speed_until_steering_reached: {
