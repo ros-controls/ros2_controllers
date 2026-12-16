@@ -128,7 +128,7 @@ steering_controllers_library:
       max_velocity: {
         type: double,
         default_value: .NAN,
-        description: "Maximum velocity in forward direction.",
+        description: "Maximum velocity in forward direction. If not set, velocity limits are disabled in both directions.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -136,7 +136,7 @@ steering_controllers_library:
       min_velocity: {
         type: double,
         default_value: .NAN,
-        description: "Minimum velocity, i.e. maximum velocity in reverse direction.",
+        description: "Minimum velocity, i.e. maximum velocity in reverse direction. If not set, -max_velocity will be used.",
         validation: {
           "control_filters::lt_eq_or_nan<>": [0.0]
         }
@@ -144,7 +144,7 @@ steering_controllers_library:
       max_acceleration: {
         type: double,
         default_value: .NAN,
-        description: "Maximum acceleration in forward direction.",
+        description: "Maximum acceleration in forward direction. If not set, all acceleration and deceleration limits are disabled.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -152,7 +152,7 @@ steering_controllers_library:
       max_deceleration: {
         type: double,
         default_value: .NAN,
-        description: "Maximum deceleration in forward direction.",
+        description: "Maximum deceleration in forward direction. If not set, max_acceleration_reverse will be used.",
         validation: {
           "control_filters::lt_eq_or_nan<>": [0.0]
         }
@@ -168,7 +168,7 @@ steering_controllers_library:
       max_deceleration_reverse: {
         type: double,
         default_value: .NAN,
-        description: "Maximum deceleration in reverse direction. If not set, -max_deceleration will be used.",
+        description: "Maximum deceleration in reverse direction. If not set, max_acceleration will be used.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -176,7 +176,7 @@ steering_controllers_library:
       max_jerk: {
         type: double,
         default_value: .NAN,
-        description: "Maximum jerk.",
+        description: "Maximum jerk. If not set, jerk limits are disabled.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -184,7 +184,7 @@ steering_controllers_library:
       min_jerk: {
         type: double,
         default_value: .NAN,
-        description: "Minimum jerk, i.e. maximum jerk in negative direction.",
+        description: "Minimum jerk, i.e. maximum jerk in negative direction. If not set, -max_jerk will be used.",
         validation: {
           "control_filters::lt_eq_or_nan<>": [0.0]
         }
@@ -195,7 +195,7 @@ steering_controllers_library:
       max_velocity: {
         type: double,
         default_value: .NAN,
-        description: "Maximum velocity in positive direction.",
+        description: "Maximum velocity in positive direction. If not set, velocity limits are disabled in both directions.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -203,7 +203,7 @@ steering_controllers_library:
       min_velocity: {
         type: double,
         default_value: .NAN,
-        description: "Minimum velocity, i.e. maximum velocity in negative direction.",
+        description: "Minimum velocity, i.e. maximum velocity in negative direction. If not set, -max_velocity will be used.",
         validation: {
           "control_filters::lt_eq_or_nan<>": [0.0]
         }
@@ -211,7 +211,7 @@ steering_controllers_library:
       max_acceleration: {
         type: double,
         default_value: .NAN,
-        description: "Maximum acceleration in positive direction.",
+        description: "Maximum acceleration in positive direction. If not set, all acceleration and deceleration limits are disabled.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -219,7 +219,7 @@ steering_controllers_library:
       max_deceleration: {
         type: double,
         default_value: .NAN,
-        description: "Maximum deceleration in positive direction.",
+        description: "Maximum deceleration in positive direction. If not set, max_acceleration_reverse will be used.",
         validation: {
           "control_filters::lt_eq_or_nan<>": [0.0]
         }
@@ -235,7 +235,7 @@ steering_controllers_library:
       max_deceleration_reverse: {
         type: double,
         default_value: .NAN,
-        description: "Maximum deceleration in negative direction. If not set, -max_deceleration will be used.",
+        description: "Maximum deceleration in negative direction. If not set, max_acceleration will be used.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -243,7 +243,7 @@ steering_controllers_library:
       max_jerk: {
         type: double,
         default_value: .NAN,
-        description: "Maximum jerk.",
+        description: "Maximum jerk. If not set, jerk limits are disabled.",
         validation: {
           "control_filters::gt_eq_or_nan<>": [0.0]
         }
@@ -251,7 +251,7 @@ steering_controllers_library:
       min_jerk: {
         type: double,
         default_value: .NAN,
-        description: "Minimum jerk, i.e. maximum jerk in negative direction.",
+        description: "Minimum jerk, i.e. maximum jerk in negative direction. If not set, -max_jerk will be used.",
         validation: {
           "control_filters::lt_eq_or_nan<>": [0.0]
         }
