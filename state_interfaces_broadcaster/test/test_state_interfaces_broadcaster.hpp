@@ -28,6 +28,7 @@
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
 
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using controller_interface::deactivate_succeeds;
 
@@ -41,6 +42,7 @@ class FriendStateInterfacesBroadcaster
 {
   FRIEND_TEST(StateInterfacesBroadcasterTest, FailOnEmptyInterfaceListTest);
   FRIEND_TEST(StateInterfacesBroadcasterTest, ConfigureOnValidInterfaceListTest);
+  FRIEND_TEST(StateInterfacesBroadcasterTest, ConfigureCleanupConfigureSameInterfaces);
   FRIEND_TEST(StateInterfacesBroadcasterTest, StatePublishTest);
 };
 

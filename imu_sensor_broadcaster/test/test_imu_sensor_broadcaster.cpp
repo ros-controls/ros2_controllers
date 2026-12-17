@@ -174,6 +174,24 @@ TEST_F(IMUSensorBroadcasterTest, SensorName_Configure_Success)
   EXPECT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
 }
 
+TEST_F(IMUSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpIMUBroadcaster(
+    {rclcpp::Parameter("sensor_name", sensor_name_), rclcpp::Parameter("frame_id", frame_id_)});
+
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  const auto cmd_if_names = imu_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = imu_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(10lu));
+  ASSERT_THAT(imu_broadcaster_->export_state_interfaces(), SizeIs(10lu));
+
+  ASSERT_TRUE(cleanup_succeeds(imu_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  EXPECT_EQ(imu_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(imu_broadcaster_->state_interface_configuration().names, state_if_names);
+  EXPECT_THAT(imu_broadcaster_->export_state_interfaces(), SizeIs(10lu));
+}
+
 TEST_F(IMUSensorBroadcasterTest, SensorName_Activate_Success)
 {
   SetUpIMUBroadcaster();

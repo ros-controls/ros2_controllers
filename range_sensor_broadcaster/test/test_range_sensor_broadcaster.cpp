@@ -158,6 +158,21 @@ TEST_F(RangeSensorBroadcasterTest, Configure_RangeBroadcaster_Success)
   ASSERT_THAT(state_if_conf.names, SizeIs(1lu));
 }
 
+TEST_F(RangeSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  init_broadcaster("test_range_sensor_broadcaster");
+
+  ASSERT_TRUE(configure_succeeds(range_broadcaster_));
+  const auto cmd_if_names = range_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = range_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(1lu));
+
+  ASSERT_TRUE(cleanup_succeeds(range_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(range_broadcaster_));
+  EXPECT_EQ(range_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(range_broadcaster_->state_interface_configuration().names, state_if_names);
+}
+
 TEST_F(RangeSensorBroadcasterTest, ActivateDeactivate_RangeBroadcaster_Success)
 {
   init_broadcaster("test_range_sensor_broadcaster");

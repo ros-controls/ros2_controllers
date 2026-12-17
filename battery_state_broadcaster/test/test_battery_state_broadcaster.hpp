@@ -43,6 +43,7 @@
 using BatteryStateMsg = sensor_msgs::msg::BatteryState;
 using RawBatteryStatesMsg = control_msgs::msg::BatteryStateArray;
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using controller_interface::deactivate_succeeds;
 using sensor_msgs::msg::BatteryState;
@@ -60,6 +61,7 @@ class FriendBatteryStateBroadcaster : public battery_state_broadcaster::BatteryS
 
   FRIEND_TEST(BatteryStateBroadcasterTest, init_success);
   FRIEND_TEST(BatteryStateBroadcasterTest, all_parameters_set_configure_success);
+  FRIEND_TEST(BatteryStateBroadcasterTest, configure_cleanup_configure_same_interfaces);
   FRIEND_TEST(BatteryStateBroadcasterTest, no_interfaces_set_activate_fail);
   FRIEND_TEST(BatteryStateBroadcasterTest, activate_success);
   FRIEND_TEST(BatteryStateBroadcasterTest, activate_success_legacy);

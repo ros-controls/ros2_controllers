@@ -59,6 +59,22 @@ TEST_F(MotionPrimitivesForwardControllerTest, check_exported_interfaces)
   }
 }
 
+TEST_F(MotionPrimitivesForwardControllerTest, configure_cleanup_configure_same_interfaces)
+{
+  SetUpController();
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+}
+
 TEST_F(MotionPrimitivesForwardControllerTest, activate_success)
 {
   SetUpController();
