@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<library path="swerve_drive_controller">
+  <class
+    name="swerve_drive_controller/SwerveDriveController"
+    type="swerve_drive_controller::SwerveDriveController"
+    base_class_type="controller_interface::ControllerInterface">
+    <description>
+      Controller for a four-module swerve-drive mobile robot.
+    </description>
+  </class>
+</library>
