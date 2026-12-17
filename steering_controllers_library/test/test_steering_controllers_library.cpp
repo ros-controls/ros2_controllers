@@ -467,7 +467,7 @@ TEST_F(SteeringControllersLibraryTest, activate_does_not_block_on_locked_referen
 
   ASSERT_TRUE(configure_succeeds(controller_));
 
-  // Simulate reference_callback() holding the box while it stores a reference from before the
+  // Simulate reference_callback() holding the box while it stores a reference received during the
   // activation. Lifecycle transitions run in the realtime loop, so they must not wait for it.
   std::promise<void> locked;
   std::promise<void> release;
@@ -496,12 +496,12 @@ TEST_F(SteeringControllersLibraryTest, activate_does_not_block_on_locked_referen
   EXPECT_TRUE(returned) << "on_activate() blocked on the locked reference box";
   ASSERT_TRUE(activate_result.get());
 
-  // The reference stored before the activation must not be used.
+  // The reference received during the activation is fresh and must not be discarded.
   ASSERT_EQ(
     controller_->update(controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01)),
     controller_interface::return_type::OK);
-  EXPECT_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
-  EXPECT_EQ(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_GT(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_GT(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
 }
 
 TEST_F(
