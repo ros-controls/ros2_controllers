@@ -16,6 +16,9 @@
  * Authors: Wiktor Bajor, Jakub Delicat
  */
 
+#include <chrono>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <utility>
 
@@ -30,6 +33,7 @@
 #include "hardware_interface/types/hardware_interface_return_values.hpp"
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
+#include "rclcpp/version.h"
 #include "rclcpp_lifecycle/node_interfaces/lifecycle_node_interface.hpp"
 #include "ros2_control_test_assets/descriptions.hpp"
 #include "sensor_msgs/msg/nav_sat_fix.hpp"
@@ -44,12 +48,6 @@ namespace
 constexpr uint16_t GPS_SERVICE = 1;
 constexpr uint16_t COVARIANCE_TYPE_KNOWN = 3;
 constexpr uint16_t COVARIANCE_TYPE_DIAGONAL_KNOWN = 2;
-rclcpp::WaitResultKind wait_for(std::shared_ptr<rclcpp::SubscriptionBase> subscription)
-{
-  rclcpp::WaitSet wait_set;
-  wait_set.add_subscription(subscription);
-  return wait_set.wait().kind();
-}
 
 rclcpp::NodeOptions create_node_options_with_overriden_parameters(
   std::vector<rclcpp::Parameter> parameters)
@@ -120,19 +118,28 @@ public:
     gps_broadcaster_->assign_interfaces({}, std::move(state_ifs));
   }
 
-  sensor_msgs::msg::NavSatFix subscribe_and_get_message()
+  sensor_msgs::msg::NavSatFix subscribe_and_get_message(const std::string & stage = "while active")
   {
     rclcpp::Node test_subscription_node("test_subscription_node");
     auto subscription = test_subscription_node.create_subscription<sensor_msgs::msg::NavSatFix>(
       "/test_gps_sensor_broadcaster/gps/fix", 10,
       [](const sensor_msgs::msg::NavSatFix::SharedPtr) {});
-    gps_broadcaster_->update(rclcpp::Time{}, rclcpp::Duration::from_seconds(0));
-    wait_for(subscription);
-
+    rclcpp::WaitSet wait_set;
+    wait_set.add_subscription(subscription);
     rclcpp::MessageInfo msg_info;
     sensor_msgs::msg::NavSatFix gps_msg;
-    subscription->take(gps_msg, msg_info);
-    return gps_msg;
+    for (size_t attempt = 0; attempt < 50; ++attempt)
+    {
+      gps_broadcaster_->update(rclcpp::Time{}, rclcpp::Duration::from_seconds(0));
+      if (
+        wait_set.wait(std::chrono::milliseconds{20}).kind() == rclcpp::WaitResultKind::Ready &&
+        subscription->take(gps_msg, msg_info))
+      {
+        return gps_msg;
+      }
+    }
+    throw std::runtime_error(
+      std::string("Timed out waiting for ") + subscription->get_topic_name() + " " + stage);
   }
 
   controller_interface::ControllerInterfaceParams create_ctrl_params(
@@ -192,6 +199,48 @@ TEST_F(
   ASSERT_TRUE(configure_succeeds(gps_broadcaster_));
 
   ASSERT_TRUE(activate_succeeds(gps_broadcaster_));
+}
+
+TEST_F(GPSSensorBroadcasterTest, frame_id_parameter_is_read_only)
+{
+#if RCLCPP_VERSION_MAJOR < 18
+  GTEST_SKIP() << "This test targets rclcpp 18 or newer.";
+#endif
+
+  const auto node_options =
+    create_node_options_with_overriden_parameters({sensor_name_param_, frame_id_});
+  const auto result = gps_broadcaster_->init(
+    create_ctrl_params(node_options, ros2_control_test_assets::minimal_robot_urdf));
+  ASSERT_EQ(result, controller_interface::return_type::OK);
+  const auto node = gps_broadcaster_->get_node();
+  EXPECT_TRUE(node->describe_parameter("frame_id").read_only);
+
+  const auto expect_read_only = [&](const char * stage)
+  {
+    SCOPED_TRACE(stage);
+    const auto set_result = node->set_parameter({"frame_id", stage});
+    EXPECT_FALSE(set_result.successful);
+    EXPECT_EQ(node->get_parameter("frame_id").as_string(), frame_id_.as_string());
+  };
+
+  expect_read_only("before_configure");
+  ASSERT_TRUE(configure_succeeds(gps_broadcaster_));
+  expect_read_only("after_configure");
+  setup_gps_broadcaster();
+  ASSERT_TRUE(activate_succeeds(gps_broadcaster_));
+  const auto & frame = frame_id_.as_string();
+  EXPECT_EQ(subscribe_and_get_message("before active write").header.frame_id, frame);
+  expect_read_only("while_active");
+  EXPECT_EQ(subscribe_and_get_message("after active write").header.frame_id, frame);
+
+  ASSERT_TRUE(controller_interface::deactivate_succeeds(gps_broadcaster_));
+  expect_read_only("after_deactivate");
+  ASSERT_TRUE(controller_interface::cleanup_succeeds(gps_broadcaster_));
+  expect_read_only("after_cleanup");
+  ASSERT_TRUE(configure_succeeds(gps_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(gps_broadcaster_));
+  expect_read_only("after_reactivation");
+  EXPECT_EQ(subscribe_and_get_message("after reactivation").header.frame_id, frame);
 }
 
 TEST_F(
