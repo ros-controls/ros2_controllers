@@ -88,13 +88,9 @@ class TestableSteeringControllersLibrary
     SteeringControllersLibraryTest, normal_update_set_value_failure_still_updates_other_interfaces);
   FRIEND_TEST(SteeringControllersLibraryTest, test_open_loop_update_ignore_nan_vals);
   FRIEND_TEST(SteeringControllersLibraryTest, test_open_loop_update_timeout);
-<<<<<<< HEAD
-=======
   FRIEND_TEST(SteeringControllersLibraryTest, open_loop_odometry_uses_limited_references);
-  FRIEND_TEST(SteeringControllersLibraryTest, odometry_set_service);
   FRIEND_TEST(SteeringControllersLibraryTest, activate_does_not_block_on_locked_reference_box);
   FRIEND_TEST(SteeringControllersLibraryTest, buffered_reference_uses_runtime_increased_timeout);
->>>>>>> cdb9fd4 (Add reference limiter to steering_controllers library (#2413))
 
 public:
   controller_interface::CallbackReturn on_configure(

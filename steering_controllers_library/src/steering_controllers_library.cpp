@@ -44,12 +44,7 @@ void reset_controller_reference_msg(
   msg.twist.angular.y = std::numeric_limits<double>::quiet_NaN();
   msg.twist.angular.z = std::numeric_limits<double>::quiet_NaN();
 }
-<<<<<<< HEAD
-
-=======
-constexpr auto DEFAULT_SET_ODOM_SERVICE = "~/set_odometry";
 constexpr auto DEFAULT_COMMAND_OUT_TOPIC = "~/cmd_vel_out";
->>>>>>> cdb9fd4 (Add reference limiter to steering_controllers library (#2413))
 }  // namespace
 
 namespace steering_controllers_library
@@ -89,7 +84,6 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
 {
   params_ = param_listener_->get_params();
 
-<<<<<<< HEAD
   // TODO(anyone): Remove deprecated parameters
   // START OF DEPRECATED
   if (!params_.front_steering)
@@ -165,7 +159,6 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
   }
   // END OF DEPRECATED
 
-=======
   try
   {
     limiter_linear_ = std::make_unique<control_toolbox::RateLimiter<double>>(
@@ -186,7 +179,6 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
     return controller_interface::CallbackReturn::ERROR;
   }
 
->>>>>>> cdb9fd4 (Add reference limiter to steering_controllers library (#2413))
   // call method from implementations, sets odometry type
   configure_odometry();
 
@@ -381,8 +373,6 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
     return controller_interface::CallbackReturn::ERROR;
   }
 
-<<<<<<< HEAD
-=======
   try
   {
     limited_velocity_publisher_ = get_node()->create_publisher<ControllerTwistReferenceMsg>(
@@ -399,16 +389,6 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
     return controller_interface::CallbackReturn::ERROR;
   }
 
-  // resolve prefix: substitute tilde (~) with the namespace if contains and normalize slashes (/)
-  // Note: resolve_tf_prefix handles empty tf_frame_prefix by returning an empty string
-  const std::string tf_prefix =
-    controller_interface::resolve_tf_prefix(params_.tf_frame_prefix, get_node()->get_namespace());
-
-  // prepend resolved TF prefix to frame ids
-  const std::string odom_frame_id = tf_prefix + params_.odom_frame_id;
-  const std::string base_frame_id = tf_prefix + params_.base_frame_id;
-
->>>>>>> cdb9fd4 (Add reference limiter to steering_controllers library (#2413))
   odom_state_msg_.header.stamp = get_node()->now();
   odom_state_msg_.header.frame_id = params_.odom_frame_id;
   odom_state_msg_.child_frame_id = params_.base_frame_id;
@@ -706,10 +686,6 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   const double ref_linear = ref_0.value_or(std::numeric_limits<double>::quiet_NaN());
   const double ref_angular = ref_1.value_or(std::numeric_limits<double>::quiet_NaN());
 
-<<<<<<< HEAD
-  // store current ref (for open loop odometry) and update odometry
-  if (std::isfinite(ref_linear))
-=======
   // isfinite: chained references bypass the finite check of the topic callback.
   const bool has_reference = std::isfinite(ref_linear) && std::isfinite(ref_angular);
   double linear_command = 0.0;
@@ -742,28 +718,6 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   last_angular_velocity_ = angular_command;
 
   // Odometry must be updated before get_commands(), which uses the steering feedback it stores.
-  // check if odometry set was requested by non-RT thread
-  if (set_odom_requested_.load())
->>>>>>> cdb9fd4 (Add reference limiter to steering_controllers library (#2413))
-  {
-    last_linear_velocity_ = ref_linear;
-  }
-  else
-  {
-<<<<<<< HEAD
-    last_linear_velocity_ = 0.0;
-=======
-    update_odometry(period);
->>>>>>> cdb9fd4 (Add reference limiter to steering_controllers library (#2413))
-  }
-  if (std::isfinite(ref_angular))
-  {
-    last_angular_velocity_ = ref_angular;
-  }
-  else
-  {
-    last_angular_velocity_ = 0.0;
-  }
   update_odometry(period);
 
   // MOVE ROBOT
@@ -933,44 +887,4 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   return controller_interface::return_type::OK;
 }
 
-<<<<<<< HEAD
-=======
-void SteeringControllersLibrary::set_odometry(
-  const std::shared_ptr<rmw_request_id_t> /*request_header*/,
-  const std::shared_ptr<control_msgs::srv::SetOdometry::Request> req,
-  std::shared_ptr<control_msgs::srv::SetOdometry::Response> res)
-{
-  if (get_node()->get_current_state().id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
-  {
-    res->success = false;
-    res->message = "Controller is not active";
-    return;
-  }
-
-  // put requested odom params into RealtimeThreadSafeBox
-  requested_odom_params_.set(*req);
-
-  // flip the flag for thread-safe odom set in the control loop
-  set_odom_requested_.store(true);
-
-  res->success = true;
-  res->message = "Odometry set request accepted";
-}
-
-bool SteeringControllersLibrary::reset()
-{
-  odometry_.set_odometry(0.0, 0.0, 0.0);
-
-  reset_buffers();
-
-  last_linear_velocity_ = std::numeric_limits<double>::quiet_NaN();
-  last_angular_velocity_ = std::numeric_limits<double>::quiet_NaN();
-
-  ref_subscriber_twist_.reset();
-  set_odom_service_.reset();
-
-  return true;
-}
-
->>>>>>> cdb9fd4 (Add reference limiter to steering_controllers library (#2413))
 }  // namespace steering_controllers_library
