@@ -10,7 +10,6 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   ament_cmake
   control_msgs
   controller_interface
-  generate_parameter_library
   geometry_msgs
   hardware_interface
   nav_msgs
@@ -25,6 +24,8 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+# only needed at build time, so it is not exported to downstream packages
+find_package(generate_parameter_library REQUIRED)
 
 generate_parameter_library(
   ${PROJECT_NAME}_parameters
