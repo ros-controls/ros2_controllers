@@ -18,6 +18,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "controller_interface/helpers.hpp"
@@ -393,7 +394,7 @@ MecanumDriveController::on_export_reference_interfaces_list()
   {
     auto cmd_interface = std::make_shared<hardware_interface::CommandInterface>(
       get_node()->get_name() + reference_interface_names[i], hardware_interface::HW_IF_VELOCITY);
-    cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+    std::ignore = cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
     reference_interfaces.push_back(cmd_interface);
   }
 
@@ -464,6 +465,7 @@ controller_interface::return_type MecanumDriveController::update_reference_from_
   }
 
   const auto age_of_last_command = time - current_ref_.header.stamp;
+  bool reference_set = true;
 
   // accept message only if there is no timeout
   if (age_of_last_command <= ref_timeout_ || ref_timeout_ == rclcpp::Duration::from_seconds(0))
@@ -472,9 +474,12 @@ controller_interface::return_type MecanumDriveController::update_reference_from_
       !std::isnan(current_ref_.twist.linear.x) && !std::isnan(current_ref_.twist.linear.y) &&
       !std::isnan(current_ref_.twist.angular.z))
     {
-      ordered_exported_reference_interfaces_[0]->set_value(current_ref_.twist.linear.x);
-      ordered_exported_reference_interfaces_[1]->set_value(current_ref_.twist.linear.y);
-      ordered_exported_reference_interfaces_[2]->set_value(current_ref_.twist.angular.z);
+      reference_set &=
+        ordered_exported_reference_interfaces_[0]->set_value(current_ref_.twist.linear.x);
+      reference_set &=
+        ordered_exported_reference_interfaces_[1]->set_value(current_ref_.twist.linear.y);
+      reference_set &=
+        ordered_exported_reference_interfaces_[2]->set_value(current_ref_.twist.angular.z);
 
       if (ref_timeout_ == rclcpp::Duration::from_seconds(0))
       {
@@ -492,9 +497,9 @@ controller_interface::return_type MecanumDriveController::update_reference_from_
       !std::isnan(current_ref_.twist.linear.x) && !std::isnan(current_ref_.twist.linear.y) &&
       !std::isnan(current_ref_.twist.angular.z))
     {
-      ordered_exported_reference_interfaces_[0]->set_value(0.0);
-      ordered_exported_reference_interfaces_[1]->set_value(0.0);
-      ordered_exported_reference_interfaces_[2]->set_value(0.0);
+      reference_set &= ordered_exported_reference_interfaces_[0]->set_value(0.0);
+      reference_set &= ordered_exported_reference_interfaces_[1]->set_value(0.0);
+      reference_set &= ordered_exported_reference_interfaces_[2]->set_value(0.0);
 
       current_ref_.twist.linear.x = std::numeric_limits<double>::quiet_NaN();
       current_ref_.twist.linear.y = std::numeric_limits<double>::quiet_NaN();
@@ -502,6 +507,12 @@ controller_interface::return_type MecanumDriveController::update_reference_from_
 
       input_ref_.try_set(current_ref_);
     }
+  }
+  if (!reference_set)
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
+      "Failed to set reference interfaces.");
   }
 
   return controller_interface::return_type::OK;
@@ -737,9 +748,17 @@ controller_interface::return_type MecanumDriveController::update_and_write_comma
     controller_state_publisher_->try_publish(controller_state_msg_);
   }
 
-  ordered_exported_reference_interfaces_[0]->set_value(std::numeric_limits<double>::quiet_NaN());
-  ordered_exported_reference_interfaces_[1]->set_value(std::numeric_limits<double>::quiet_NaN());
-  ordered_exported_reference_interfaces_[2]->set_value(std::numeric_limits<double>::quiet_NaN());
+  bool reference_reset = true;
+  for (const auto & ref_itf : ordered_exported_reference_interfaces_)
+  {
+    reference_reset &= ref_itf->set_value(std::numeric_limits<double>::quiet_NaN());
+  }
+  if (!reference_reset)
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
+      "Failed to reset reference interfaces to NaN.");
+  }
 
   return controller_interface::return_type::OK;
 }

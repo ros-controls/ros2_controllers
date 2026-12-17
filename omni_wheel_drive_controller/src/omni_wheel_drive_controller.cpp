@@ -20,6 +20,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "controller_interface/tf_prefix.hpp"
@@ -282,20 +283,24 @@ controller_interface::return_type OmniWheelDriveController::update_reference_fro
   }
 
   const auto age_of_last_command = time - command_msg_.header.stamp;
+  bool reference_set = true;
   // Brake if cmd_vel has timeout, override the stored command
   if (age_of_last_command > cmd_vel_timeout_)
   {
-    ordered_exported_reference_interfaces_[0]->set_value(0.0);
-    ordered_exported_reference_interfaces_[1]->set_value(0.0);
-    ordered_exported_reference_interfaces_[2]->set_value(0.0);
+    reference_set &= ordered_exported_reference_interfaces_[0]->set_value(0.0);
+    reference_set &= ordered_exported_reference_interfaces_[1]->set_value(0.0);
+    reference_set &= ordered_exported_reference_interfaces_[2]->set_value(0.0);
   }
   else if (
     std::isfinite(command_msg_.twist.linear.x) && std::isfinite(command_msg_.twist.linear.y) &&
     std::isfinite(command_msg_.twist.angular.z))
   {
-    ordered_exported_reference_interfaces_[0]->set_value(command_msg_.twist.linear.x);
-    ordered_exported_reference_interfaces_[1]->set_value(command_msg_.twist.linear.y);
-    ordered_exported_reference_interfaces_[2]->set_value(command_msg_.twist.angular.z);
+    reference_set &=
+      ordered_exported_reference_interfaces_[0]->set_value(command_msg_.twist.linear.x);
+    reference_set &=
+      ordered_exported_reference_interfaces_[1]->set_value(command_msg_.twist.linear.y);
+    reference_set &=
+      ordered_exported_reference_interfaces_[2]->set_value(command_msg_.twist.angular.z);
   }
   else
   {
@@ -303,6 +308,11 @@ controller_interface::return_type OmniWheelDriveController::update_reference_fro
       logger, *get_node()->get_clock(),
       static_cast<rcutils_duration_value_t>(cmd_vel_timeout_.seconds() * 1000),
       "Command message contains NaNs. Not updating reference interfaces.");
+  }
+  if (!reference_set)
+  {
+    RCLCPP_WARN_THROTTLE(
+      logger, *get_node()->get_clock(), 1000, "Failed to set reference interfaces.");
   }
 
   return controller_interface::return_type::OK;
@@ -573,7 +583,10 @@ void OmniWheelDriveController::reset_buffers()
 {
   for (const auto & interface : ordered_exported_reference_interfaces_)
   {
-    interface->set_value(std::numeric_limits<double>::quiet_NaN());
+    if (!interface->set_value(std::numeric_limits<double>::quiet_NaN()))
+    {
+      RCLCPP_WARN(get_node()->get_logger(), "Failed to reset reference interface to NaN");
+    }
   }
 
   // Fill RealtimeBox with NaNs so it will contain a known value
@@ -603,7 +616,7 @@ OmniWheelDriveController::on_export_reference_interfaces_list()
   {
     auto cmd_interface = std::make_shared<hardware_interface::CommandInterface>(
       get_node()->get_name() + reference_interface_names[i], hardware_interface::HW_IF_VELOCITY);
-    cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+    std::ignore = cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
     reference_interfaces.push_back(cmd_interface);
   }
 

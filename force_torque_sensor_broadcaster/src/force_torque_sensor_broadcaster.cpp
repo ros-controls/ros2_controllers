@@ -259,42 +259,42 @@ ForceTorqueSensorBroadcaster::on_export_state_interfaces_list()
   if (!force_names[0].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, force_names[0]);
-    si->set_value(wrench_raw_.wrench.force.x);
+    std::ignore = si->set_value(wrench_raw_.wrench.force.x);
     exported_state_interfaces.push_back(si);
     exported_wrench_axes_.push_back(0);
   }
   if (!force_names[1].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, force_names[1]);
-    si->set_value(wrench_raw_.wrench.force.y);
+    std::ignore = si->set_value(wrench_raw_.wrench.force.y);
     exported_state_interfaces.push_back(si);
     exported_wrench_axes_.push_back(1);
   }
   if (!force_names[2].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, force_names[2]);
-    si->set_value(wrench_raw_.wrench.force.z);
+    std::ignore = si->set_value(wrench_raw_.wrench.force.z);
     exported_state_interfaces.push_back(si);
     exported_wrench_axes_.push_back(2);
   }
   if (!torque_names[0].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, torque_names[0]);
-    si->set_value(wrench_raw_.wrench.torque.x);
+    std::ignore = si->set_value(wrench_raw_.wrench.torque.x);
     exported_state_interfaces.push_back(si);
     exported_wrench_axes_.push_back(3);
   }
   if (!torque_names[1].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, torque_names[1]);
-    si->set_value(wrench_raw_.wrench.torque.y);
+    std::ignore = si->set_value(wrench_raw_.wrench.torque.y);
     exported_state_interfaces.push_back(si);
     exported_wrench_axes_.push_back(4);
   }
   if (!torque_names[2].empty())
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, torque_names[2]);
-    si->set_value(wrench_raw_.wrench.torque.z);
+    std::ignore = si->set_value(wrench_raw_.wrench.torque.z);
     exported_state_interfaces.push_back(si);
     exported_wrench_axes_.push_back(5);
   }
