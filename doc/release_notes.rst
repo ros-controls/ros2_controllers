@@ -114,6 +114,7 @@ pid_controller
 * Added parameter ``reset_commands_at_deactivation`` (default: false) to reset the commands to 0.0 when the controller is deactivated. (`#2602 <https://github.com/ros-controls/ros2_controllers/pull/2602>`_).
 
 steering_controllers_library
+<<<<<<< HEAD
 ********************************
 * Changing default int values to double in steering controller's yaml file. The controllers should now initialize successfully without specifying these parameters (`#927 <https://github.com/ros-controls/ros2_controllers/pull/927>`_).
 * A fix for Ackermann steering odometry was added (`#921 <https://github.com/ros-controls/ros2_controllers/pull/921>`_).
@@ -139,6 +140,15 @@ force_torque_sensor_broadcaster
 motion_primitives_forward_controller
 *******************************************
 * 🚀 The motion_primitives_forward_controller was added 🎉 (`#1636 <https://github.com/ros-controls/ros2_controllers/pull/1636>`_).
+=======
+*****************************
+* Parameter ``tf_frame_prefix`` added with the similar functionality to other controllers. (`#2080 <https://github.com/ros-controls/ros2_controllers/pull/2080>`_).
+* Set odometry service added to be used at runtime. (`#2244 <https://github.com/ros-controls/ros2_controllers/pull/2244>`_).
+* Add reference limiter to the steering controllers library. Its parameters and ``reference_timeout`` can be changed at runtime; ``position_feedback``, ``open_loop``, ``velocity_rolling_window_size``, ``base_frame_id``, ``odom_frame_id`` and the covariance diagonals are now read-only. The limited reference is published on ``~/cmd_vel_out``. (`#2413 <https://github.com/ros-controls/ros2_controllers/pull/2413>`_).
+* On deactivation, traction commands are set to ``0.0`` instead of ``NaN``, and steering commands keep their last value instead of being set to ``NaN``. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
+* Without a valid reference, ``update()`` no longer blocks until the traction command interfaces are free, but retries in the next cycle. A failed write to one joint no longer skips the remaining joints. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
+* Kinematics for single-drive tricycle added. (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
+>>>>>>> cdb9fd4 (Add reference limiter to steering_controllers library (#2413))
 
 magnetometer_broadcaster
 ************************
