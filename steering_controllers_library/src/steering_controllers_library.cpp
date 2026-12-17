@@ -585,6 +585,8 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_error(
 controller_interface::return_type SteeringControllersLibrary::update_reference_from_subscribers(
   const rclcpp::Time & time, const rclcpp::Duration & /*period*/)
 {
+  update_parameters();
+
   auto current_ref_op = input_ref_.try_get();
   if (current_ref_op.has_value())
   {
@@ -631,11 +633,8 @@ controller_interface::return_type SteeringControllersLibrary::update_reference_f
   return controller_interface::return_type::OK;
 }
 
-controller_interface::return_type SteeringControllersLibrary::update_and_write_commands(
-  const rclcpp::Time & time, const rclcpp::Duration & period)
+void SteeringControllersLibrary::update_parameters()
 {
-  auto logger = get_node()->get_logger();
-
   if (param_listener_->try_update_params(params_))
   {
     ref_timeout_ = rclcpp::Duration::from_seconds(params_.reference_timeout);
@@ -658,10 +657,18 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
     catch (const std::invalid_argument & e)
     {
       RCLCPP_ERROR_THROTTLE(
-        logger, *get_node()->get_clock(), 1000, "Failed to update speed limiter parameters: %s",
-        e.what());
+        get_node()->get_logger(), *get_node()->get_clock(), 1000,
+        "Failed to update speed limiter parameters: %s", e.what());
     }
   }
+}
+
+controller_interface::return_type SteeringControllersLibrary::update_and_write_commands(
+  const rclcpp::Time & time, const rclcpp::Duration & period)
+{
+  auto logger = get_node()->get_logger();
+
+  update_parameters();
 
   // store current ref (for open loop odometry) and update odometry
   const auto ref_0 = ordered_exported_reference_interfaces_[0]->get_optional<double>();

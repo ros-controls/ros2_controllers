@@ -99,6 +99,14 @@ protected:
    * reference being stored there.
    */
   void reset_buffers();
+
+  /**
+   * \brief Apply runtime parameter changes (reference timeout and limits), if there are any.
+   *
+   * Called at the start of both update steps, so that update_reference_from_subscribers() already
+   * uses a changed reference_timeout and chained mode still gets the updates.
+   */
+  void update_parameters();
   controller_interface::CallbackReturn set_interface_numbers(
     size_t nr_state_itfs, size_t nr_cmd_itfs, size_t nr_ref_itfs);
 

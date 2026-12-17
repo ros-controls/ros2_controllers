@@ -504,6 +504,30 @@ TEST_F(SteeringControllersLibraryTest, activate_does_not_block_on_locked_referen
   EXPECT_GT(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
 }
 
+TEST_F(SteeringControllersLibraryTest, buffered_reference_uses_runtime_increased_timeout)
+{
+  SetUpController("test_steering_controllers_library");
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->set_chained_mode(false);
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_NEAR(controller_->ref_timeout_.seconds(), 0.1, 1e-9);
+
+  ControllerReferenceMsg msg;
+  msg.header.stamp = controller_->get_node()->now() - rclcpp::Duration::from_seconds(0.15);
+  msg.twist.linear.x = 1.0;
+  msg.twist.angular.z = 0.0;
+  controller_->input_ref_.set(msg);
+
+  // The new timeout must apply before the buffered reference is checked in this update.
+  ASSERT_TRUE(
+    controller_->get_node()->set_parameter(rclcpp::Parameter("reference_timeout", 0.5)).successful);
+  ASSERT_EQ(
+    controller_->update(controller_->get_node()->now(), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_GT(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0)
+    << "A 0.15 s old reference expired although reference_timeout was raised to 0.5 s";
+}
+
 TEST_F(
   SteeringControllersLibraryTest, normal_update_set_value_failure_still_updates_other_interfaces)
 {

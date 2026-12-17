@@ -95,6 +95,7 @@ class TestableAckermannSteeringController
   FRIEND_TEST(SteeringControllersLibraryTest, open_loop_odometry_uses_limited_references);
   FRIEND_TEST(SteeringControllersLibraryTest, odometry_set_service);
   FRIEND_TEST(SteeringControllersLibraryTest, activate_does_not_block_on_locked_reference_box);
+  FRIEND_TEST(SteeringControllersLibraryTest, buffered_reference_uses_runtime_increased_timeout);
 
 public:
   controller_interface::CallbackReturn on_configure(
