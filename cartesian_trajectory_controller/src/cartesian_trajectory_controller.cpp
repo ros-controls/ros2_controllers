@@ -181,6 +181,14 @@ void CartesianTrajectoryController::reference_callback(
   {
     return;
   }
+  if (is_in_chained_mode())
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
+      "Cartesian reference ignored: the controller is in chained mode and takes the joint "
+      "references of the preceding controller.");
+    return;
+  }
 
   auto joint_traj = std::make_shared<trajectory_msgs::msg::JointTrajectory>();
   if (!build_joint_trajectory(*msg, *joint_traj) || !validate_trajectory_msg(*joint_traj))
@@ -434,4 +442,4 @@ bool CartesianTrajectoryController::solve_ik_along_path(
 
 PLUGINLIB_EXPORT_CLASS(
   cartesian_trajectory_controller::CartesianTrajectoryController,
-  controller_interface::ControllerInterface)
+  controller_interface::ChainableControllerInterface)

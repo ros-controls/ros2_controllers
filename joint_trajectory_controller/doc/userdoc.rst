@@ -61,6 +61,8 @@ Other features
 
 * Robust to system clock changes: Discontinuous system clock changes do not cause discontinuities in the execution of already queued trajectory segments.
 
+* Chainable: a preceding controller can write the desired state of each cycle to the reference interfaces, see `References`_.
+
 * Optional smooth deceleration on cancel: Instead of abruptly holding position, the controller can decelerate joints to a stop using configurable per-joint deceleration limits. See :ref:`joint_trajectory_controller_decelerate_on_cancel`.
 
 
@@ -175,7 +177,41 @@ Description of controller's interfaces
 References
 ,,,,,,,,,,,,,,,,,,
 
-(the controller is not yet implemented as chainable controller)
+The controller is chainable. It exports the reference interfaces
+``<controller_name>/<joint>/position``, ``<controller_name>/<joint>/velocity`` and
+``<controller_name>/<joint>/acceleration`` for all ``joints``, and
+``<controller_name>/<joint>/effort`` only if it has an ``effort`` command interface.
+The controller uses from the references what its command interfaces need, like from a trajectory
+point.
+
+A preceding controller claims these interfaces and puts the controller into chained mode.
+For example, a joint trajectory controller for several robots sets its ``command_joints`` to
+``<controller_name>/<joint>`` of the controllers of each robot.
+It samples one trajectory for all robots and writes the desired state of each cycle to the
+references. The controllers of the robots can run at the rate of their hardware (asynchronous).
+
+In chained mode, the controller:
+
+* uses the references as the desired state of the cycle and writes the commands from them,
+  with the PID adapter if it is configured. It does not interpolate.
+* keeps the last command if a position reference is not set (NaN). Velocity, acceleration and
+  effort references that are not set are zero.
+* uses the effort reference like the effort of a trajectory point: as feed-forward of the PID
+  adapter with effort command interfaces, otherwise as effort command.
+* keeps the value of the last cycle for a reference that the preceding controller is writing
+  at the same time (locked).
+* rejects action goals and ignores the trajectory topic. The preceding controller checks the
+  tolerances and reports the result of the action.
+* publishes ``~/controller_state`` with the references as ``reference``.
+
+When the preceding controller is deactivated, the controller manager restarts the controller
+without chained mode. Then it accepts trajectories from the action and the topic again.
+
+.. note::
+  The controller derives from ``ChainableControllerInterface``. Its ``update()`` is ``final``.
+  A class that derives from the joint trajectory controller and overrides ``update()`` must
+  override ``update_and_write_commands()`` instead. The controller reads the action goal and the
+  topic in ``update_reference_from_subscribers()``.
 
 States
 ,,,,,,,,,,,,,,,,,,
