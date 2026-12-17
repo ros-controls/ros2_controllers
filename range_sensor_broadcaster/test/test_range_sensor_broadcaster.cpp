@@ -39,7 +39,7 @@ void RangeSensorBroadcasterTest::SetUp()
 void RangeSensorBroadcasterTest::TearDown() { range_broadcaster_.reset(nullptr); }
 
 controller_interface::return_type RangeSensorBroadcasterTest::init_broadcaster(
-  std::string broadcaster_name)
+  std::string broadcaster_name, const std::vector<rclcpp::Parameter> & overrides)
 {
   controller_interface::return_type result = controller_interface::return_type::ERROR;
   controller_interface::ControllerInterfaceParams params;
@@ -48,6 +48,9 @@ controller_interface::return_type RangeSensorBroadcasterTest::init_broadcaster(
   params.update_rate = 0;
   params.node_namespace = "";
   params.node_options = range_broadcaster_->define_custom_node_options();
+
+  auto & parameter_overrides = params.node_options.parameter_overrides();
+  parameter_overrides.insert(parameter_overrides.end(), overrides.begin(), overrides.end());
 
   result = range_broadcaster_->init(params);
 
@@ -60,15 +63,6 @@ controller_interface::return_type RangeSensorBroadcasterTest::init_broadcaster(
   }
 
   return result;
-}
-
-void RangeSensorBroadcasterTest::configure_broadcaster(std::vector<rclcpp::Parameter> & parameters)
-{
-  // Configure the broadcaster
-  for (auto parameter : parameters)
-  {
-    range_broadcaster_->get_node()->set_parameter(parameter);
-  }
 }
 
 void RangeSensorBroadcasterTest::subscribe_and_get_message(sensor_msgs::msg::Range & range_msg)
@@ -120,28 +114,45 @@ TEST_F(RangeSensorBroadcasterTest, Initialize_RangeBroadcaster_Success)
     init_broadcaster("test_range_sensor_broadcaster"), controller_interface::return_type::OK);
 }
 
-TEST_F(RangeSensorBroadcasterTest, Configure_RangeBroadcaster_Error_1)
+TEST_F(RangeSensorBroadcasterTest, Configure_RangeBroadcaster_EmptySensorName)
 {
-  // First Test without frame_id ERROR Expected
-  init_broadcaster("test_range_sensor_broadcaster");
-
-  std::vector<rclcpp::Parameter> parameters;
-  // explicitly give an empty sensor name to generate an error
-  parameters.emplace_back(rclcpp::Parameter("sensor_name", ""));
-  configure_broadcaster(parameters);
+  ASSERT_EQ(
+    init_broadcaster("test_range_sensor_broadcaster", {rclcpp::Parameter("sensor_name", "")}),
+    controller_interface::return_type::OK);
   ASSERT_FALSE(configure_succeeds(range_broadcaster_));
 }
 
-TEST_F(RangeSensorBroadcasterTest, Configure_RangeBroadcaster_Error_2)
+TEST_F(RangeSensorBroadcasterTest, Configure_RangeBroadcaster_EmptyFrameId)
 {
-  // Second Test without sensor_name ERROR Expected
-  init_broadcaster("test_range_sensor_broadcaster");
-
-  std::vector<rclcpp::Parameter> parameters;
-  // explicitly give an empty frame_id to generate an error
-  parameters.emplace_back(rclcpp::Parameter("frame_id", ""));
-  configure_broadcaster(parameters);
+  ASSERT_EQ(
+    init_broadcaster("test_range_sensor_broadcaster", {rclcpp::Parameter("frame_id", "")}),
+    controller_interface::return_type::OK);
   ASSERT_FALSE(configure_succeeds(range_broadcaster_));
+}
+
+TEST_F(RangeSensorBroadcasterTest, RejectsConfigurationParameterChanges)
+{
+  ASSERT_EQ(
+    init_broadcaster("test_range_sensor_broadcaster"), controller_interface::return_type::OK);
+  ASSERT_TRUE(configure_succeeds(range_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(range_broadcaster_));
+
+  const std::vector<rclcpp::Parameter> updates = {
+    rclcpp::Parameter("sensor_name", "other_sensor"),
+    rclcpp::Parameter("frame_id", "other_frame"),
+    rclcpp::Parameter("radiation_type", 0),
+    rclcpp::Parameter("field_of_view", 0.2),
+    rclcpp::Parameter("min_range", 0.2),
+    rclcpp::Parameter("max_range", 8.0),
+  };
+  auto node = range_broadcaster_->get_node();
+  for (const auto & update : updates)
+  {
+    SCOPED_TRACE(update.get_name());
+    const auto before = node->get_parameter(update.get_name());
+    EXPECT_FALSE(node->set_parameter(update).successful);
+    EXPECT_EQ(node->get_parameter(update.get_name()), before);
+  }
 }
 
 TEST_F(RangeSensorBroadcasterTest, Configure_RangeBroadcaster_Success)
