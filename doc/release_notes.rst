@@ -121,6 +121,7 @@ steering_controllers_library
 * New parameter ``reduce_wheel_speed_until_steering_reached`` was added. If set to true, then the wheel speed(s) is reduced until the steering angle has been reached. Only considered if ``open_loop = false`` (`#1314 <https://github.com/ros-controls/ros2_controllers/pull/1314>`_).
 * Ackermann kinematics now supports different wheel tracks for traction and steering axle (`#1166 <https://github.com/ros-controls/ros2_controllers/pull/1166>`_).
 * ``front_steering`` parameter was removed, see migration notes (`#1166 <https://github.com/ros-controls/ros2_controllers/pull/1166>`_).
+* Add reference limiter to the steering controllers library. Its parameters and ``reference_timeout`` can be changed at runtime; ``position_feedback``, ``open_loop``, ``velocity_rolling_window_size``, ``base_frame_id``, ``odom_frame_id`` and the covariance diagonals are now read-only. The limited reference is published on ``~/cmd_vel_out``. (`#2413 <https://github.com/ros-controls/ros2_controllers/pull/2413>`_).
 
 tricycle_controller
 ************************
