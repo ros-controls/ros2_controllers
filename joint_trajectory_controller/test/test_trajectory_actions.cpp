@@ -17,6 +17,7 @@
 #endif
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <future>
 #include <memory>
@@ -180,6 +181,26 @@ protected:
       update_time_ += period;
       traj_controller_->update(update_time_, period);
     }
+  }
+
+  /// Wait until the active path tolerance of joint1 reaches @p expected.
+  bool wait_for_path_tolerance(double expected, double timeout_s = 2.0)
+  {
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                            std::chrono::duration<double>(timeout_s));
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+      const auto active = traj_controller_->get_active_tolerances();
+      if (
+        !active.state_tolerance.empty() &&
+        std::abs(active.state_tolerance.at(0).position - expected) < 1e-9)
+      {
+        return true;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
   }
 
   // update() runs on the test thread here, so the cancel lands between two known cycles
@@ -735,6 +756,72 @@ TEST_F(TestTrajectoryActions, test_tolerances_via_actions)
     auto active_tolerances = traj_controller_->get_active_tolerances();
     expectDefaultTolerances(active_tolerances);
   }
+}
+
+TEST_F(TestTrajectoryActions, topic_command_resets_action_goal_tolerances)
+{
+  const std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.joint1.goal", 0.1),
+    rclcpp::Parameter("constraints.joint2.goal", 0.1),
+    rclcpp::Parameter("constraints.joint3.goal", 0.1),
+    rclcpp::Parameter("constraints.goal_time", default_goal_time),
+    rclcpp::Parameter("constraints.stopped_velocity_tolerance", 0.1),
+    rclcpp::Parameter("constraints.joint1.trajectory", 0.1),
+    rclcpp::Parameter("constraints.joint2.trajectory", 0.1),
+    rclcpp::Parameter("constraints.joint3.trajectory", 0.1)};
+  SetUpExecutor(params);
+
+  std::vector<JointTrajectoryPoint> points(1);
+  points[0].time_from_start = rclcpp::Duration::from_seconds(0.5);
+  points[0].positions = {1.0, 2.0, 3.0};
+  control_msgs::msg::JointTolerance path_tolerance;
+  path_tolerance.name = "joint1";
+  path_tolerance.position = 0.2;
+
+  const auto goal_handle = sendActionGoal(points, 0.0, goal_options_, {path_tolerance}).get();
+  ASSERT_TRUE(goal_handle);
+  ASSERT_TRUE(wait_for_path_tolerance(0.2));
+
+  // A trajectory on the Topic interface uses the configured tolerances again.
+  const builtin_interfaces::msg::Duration time_from_start{rclcpp::Duration::from_seconds(0.25)};
+  publish(time_from_start, {{1.0, 2.0, 3.0}}, rclcpp::Time());
+
+  ASSERT_TRUE(wait_for_path_tolerance(0.1));
+  expectDefaultTolerances(traj_controller_->get_active_tolerances());
+}
+
+TEST_F(TestTrajectoryActions, cancelled_goal_resets_action_goal_tolerances)
+{
+  const std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.joint1.goal", 0.1),
+    rclcpp::Parameter("constraints.joint2.goal", 0.1),
+    rclcpp::Parameter("constraints.joint3.goal", 0.1),
+    rclcpp::Parameter("constraints.goal_time", default_goal_time),
+    rclcpp::Parameter("constraints.stopped_velocity_tolerance", 0.1),
+    rclcpp::Parameter("constraints.joint1.trajectory", 0.1),
+    rclcpp::Parameter("constraints.joint2.trajectory", 0.1),
+    rclcpp::Parameter("constraints.joint3.trajectory", 0.1)};
+  SetUpExecutor(params);
+
+  std::vector<JointTrajectoryPoint> points(2);
+  points[0].time_from_start = rclcpp::Duration::from_seconds(0.5);
+  points[0].positions = {0.5, 0.5, 0.5};
+  points[1].time_from_start = rclcpp::Duration::from_seconds(1.0);
+  points[1].positions = {1.0, 1.0, 1.0};
+  control_msgs::msg::JointTolerance path_tolerance;
+  path_tolerance.name = "joint1";
+  path_tolerance.position = 0.2;
+
+  const auto goal_handle = sendActionGoal(points, 1.0, goal_options_, {path_tolerance}).get();
+  ASSERT_TRUE(goal_handle);
+  ASSERT_TRUE(wait_for_path_tolerance(0.2));
+
+  ASSERT_EQ(
+    std::future_status::ready,
+    action_client_->async_cancel_goal(goal_handle).wait_for(std::chrono::seconds(1)));
+
+  ASSERT_TRUE(wait_for_path_tolerance(0.1));
+  expectDefaultTolerances(traj_controller_->get_active_tolerances());
 }
 
 TEST_F(TestTrajectoryActions, preempted_goal_receives_aborted_result)

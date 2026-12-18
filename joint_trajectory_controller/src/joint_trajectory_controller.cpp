@@ -1132,6 +1132,8 @@ controller_interface::CallbackReturn JointTrajectoryController::on_activate(
 
   // parse remaining parameters
   default_tolerances_ = get_segment_tolerances(logger, params_);
+  // A goal from before this activation must not keep its tolerances.
+  rt_goal_tolerances_.set(default_tolerances_);
 
   // Set scaling interfaces
   if (!params_.speed_scaling.state_interface.empty())
@@ -1531,6 +1533,8 @@ void JointTrajectoryController::topic_callback(
   // always replace old msg with new one for now
   if (subscriber_is_active_)
   {
+    // A Topic trajectory uses the configured tolerances, not those of a prior Action goal.
+    rt_goal_tolerances_.set(default_tolerances_);
     add_new_trajectory_msg(msg);
     rt_is_holding_ = false;
   }
@@ -1583,6 +1587,7 @@ rclcpp_action::CancelResponse JointTrajectoryController::goal_cancelled_callback
     auto action_res = std::make_shared<FollowJTrajAction::Result>();
     active_goal->setCanceled(action_res);
     rt_active_goal_.set([](auto & goal) { goal = RealtimeGoalHandlePtr(); });
+    rt_goal_tolerances_.set(default_tolerances_);
 
     // update() builds the stop from the command it emitted last.
     rt_cancel_requested_ = true;
