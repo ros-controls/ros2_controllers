@@ -718,3 +718,54 @@ TEST_F(
   ASSERT_EQ(gpio_state_msg.interface_values.at(0).values.at(0), 1.0);
   ASSERT_EQ(gpio_state_msg.interface_values.at(1).values.at(0), 3.1);
 }
+
+TEST_F(GpioCommandControllerTestSuite, ControllerShouldPublishBoolGpioStatesAsDouble)
+{
+  gpio_1_1_dig_state = std::make_shared<StateInterface>(gpio_names.at(0), "dig.1", "bool", "true");
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  move_to_activate_state(controller_->init(create_ctrl_params(node_options)));
+
+  auto subscription = node->create_subscription<StateType>(
+    std::string(controller_->get_node()->get_name()) + "/gpio_states", 10,
+    [&](const StateType::SharedPtr) {});
+
+  stop_test_when_message_cannot_be_published(wait_for_subscription(subscription));
+
+  StateType gpio_state_msg;
+  rclcpp::MessageInfo msg_info;
+  ASSERT_TRUE(subscription->take(gpio_state_msg, msg_info));
+
+  ASSERT_EQ(gpio_state_msg.interface_values.at(0).interface_names.at(0), "dig.1");
+  ASSERT_EQ(gpio_state_msg.interface_values.at(0).values.at(0), 1.0);
+  ASSERT_EQ(gpio_state_msg.interface_values.at(0).values.at(1), 0.0);
+  ASSERT_EQ(gpio_state_msg.interface_values.at(1).values.at(0), 3.1);
+}
+
+TEST_F(GpioCommandControllerTestSuite, WhenGivenCommandForBoolInterfaceThenItShouldBeUpdated)
+{
+  gpio_1_1_dig_cmd = std::make_shared<CommandInterface>(gpio_names.at(0), "dig.1", "bool", "false");
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  move_to_activate_state(controller_->init(create_ctrl_params(node_options)));
+
+  auto command_pub = node->create_publisher<CmdType>(
+    std::string(controller_->get_node()->get_name()) + "/commands", rclcpp::SystemDefaultsQoS());
+  command_pub->publish(createGpioCommand(
+    {"gpio1", "gpio2"}, {createInterfaceValue({"dig.1", "dig.2"}, {1.0, 1.0}),
+                         createInterfaceValue({"ana.1"}, {30.0})}));
+  wait_one_miliseconds_for_timeout();
+  update_controller_loop();
+
+  ASSERT_TRUE(gpio_1_1_dig_cmd->get_optional<bool>().value());
+  ASSERT_EQ(gpio_1_2_dig_cmd->get_optional().value(), 1.0);
+  ASSERT_EQ(gpio_2_ana_cmd->get_optional().value(), 30.0);
+}
