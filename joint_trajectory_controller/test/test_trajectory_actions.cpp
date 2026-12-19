@@ -1134,6 +1134,125 @@ TEST_F(TestTrajectoryActions, stopped_velocity_tolerance_ignored_without_velocit
     control_msgs::action::FollowJointTrajectory_Result::SUCCESSFUL, result.result->error_code);
 }
 
+TEST_F(TestTrajectoryActions, goal_check_runs_at_trajectory_end_not_lookahead)
+{
+  command_interface_types_ = {"position", "velocity"};
+  state_interface_types_ = {"position", "velocity"};
+  const std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.goal_time", 0.055),
+    rclcpp::Parameter("constraints.stopped_velocity_tolerance", 0.01),
+    rclcpp::Parameter("constraints.joint1.trajectory", 0.1),
+    rclcpp::Parameter("constraints.joint1.goal", 0.1)};
+
+  SetUpExecutor(params, true);
+  update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
+
+  auto send_two_point_goal = [&](GoalOptions & opts)
+  {
+    for (size_t k = 0; k < 10 && !traj_controller_->has_trivial_traj(); ++k)
+    {
+      UpdateCycles(1);
+    }
+    EXPECT_TRUE(traj_controller_->has_trivial_traj());
+
+    std::vector<JointTrajectoryPoint> points(2);
+    points[0].time_from_start = rclcpp::Duration::from_seconds(0.05);
+    points[0].positions = INITIAL_POS_JOINTS;
+    points[0].velocities = {0.0, 0.0, 0.0};
+    points[1].time_from_start = rclcpp::Duration::from_seconds(0.10);
+    points[1].positions = INITIAL_POS_JOINTS;
+    points[1].velocities = {0.0, 0.0, 0.0};
+
+    auto gh = sendActionGoal(points, 0.0, opts).get();
+    EXPECT_TRUE(gh);
+    for (size_t k = 0; k < 100 && !traj_controller_->has_nontrivial_traj(); ++k)
+    {
+      UpdateCycles(1);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_TRUE(traj_controller_->has_nontrivial_traj());
+    return gh;
+  };
+
+  {
+    SCOPED_TRACE("Goal succeeds when traj_time reaches final point, not one cycle early");
+    for (size_t i = 0; i < pos_state_interfaces_.size(); ++i)
+    {
+      std::ignore = pos_state_interfaces_[i]->set_value(INITIAL_POS_JOINTS[i]);
+      std::ignore = vel_state_interfaces_[i]->set_value(0.0);
+    }
+    auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    auto result_future = result_promise->get_future();
+    GoalOptions opts;
+    opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+    { result_promise->set_value(r); };
+
+    ASSERT_TRUE(send_two_point_goal(opts));
+    UpdateCycles(9);
+    EXPECT_EQ(std::future_status::timeout, result_future.wait_for(std::chrono::milliseconds(100)));
+
+    UpdateCycles(1);
+    ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+    const auto result = result_future.get();
+    EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, result.code);
+    EXPECT_EQ(
+      control_msgs::action::FollowJointTrajectory_Result::SUCCESSFUL, result.result->error_code);
+  }
+
+  {
+    SCOPED_TRACE("Path tolerance stays active on the cycle before final point");
+    for (size_t i = 0; i < pos_state_interfaces_.size(); ++i)
+    {
+      std::ignore = pos_state_interfaces_[i]->set_value(INITIAL_POS_JOINTS[i]);
+      std::ignore = vel_state_interfaces_[i]->set_value(0.0);
+    }
+    auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    auto result_future = result_promise->get_future();
+    GoalOptions opts;
+    opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+    { result_promise->set_value(r); };
+
+    ASSERT_TRUE(send_two_point_goal(opts));
+    UpdateCycles(8);
+    EXPECT_EQ(std::future_status::timeout, result_future.wait_for(std::chrono::milliseconds(100)));
+
+    std::ignore = pos_state_interfaces_[0]->set_value(INITIAL_POS_JOINTS[0] + 0.5);
+    UpdateCycles(1);
+    ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+    const auto result = result_future.get();
+    EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, result.code);
+    EXPECT_EQ(
+      control_msgs::action::FollowJointTrajectory_Result::PATH_TOLERANCE_VIOLATED,
+      result.result->error_code);
+  }
+
+  {
+    SCOPED_TRACE("Goal tolerance abort respects goal_time after trajectory end");
+    for (size_t i = 0; i < pos_state_interfaces_.size(); ++i)
+    {
+      std::ignore = pos_state_interfaces_[i]->set_value(INITIAL_POS_JOINTS[i]);
+      std::ignore = vel_state_interfaces_[i]->set_value(i == 0 ? 0.5 : 0.0);
+    }
+    auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    auto result_future = result_promise->get_future();
+    GoalOptions opts;
+    opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+    { result_promise->set_value(r); };
+
+    ASSERT_TRUE(send_two_point_goal(opts));
+    UpdateCycles(15);
+    EXPECT_EQ(std::future_status::timeout, result_future.wait_for(std::chrono::milliseconds(100)));
+
+    UpdateCycles(1);
+    ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+    const auto result = result_future.get();
+    EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, result.code);
+    EXPECT_EQ(
+      control_msgs::action::FollowJointTrajectory_Result::GOAL_TOLERANCE_VIOLATED,
+      result.result->error_code);
+  }
+}
+
 TEST_F(TestTrajectoryActions, preempted_goal_receives_aborted_result)
 {
   SetUpExecutor();

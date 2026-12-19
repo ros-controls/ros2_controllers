@@ -380,6 +380,10 @@ controller_interface::return_type JointTrajectoryController::update(
 
     state_current_.time_from_start = time - current_trajectory_->time_from_start();
 
+    // Both samples must succeed: start_segment_itr, end_segment_itr, and state_desired_ are only
+    // populated when valid_desired is true (sample() returns false if traj_time_ <
+    // time_before_traj_msg_ without writing them), so skipping the cycle avoids dereferencing
+    // invalid iterators or evaluating tolerances, PID, and commands against a stale state_desired_.
     if (valid_desired && valid_point)
     {
       const rclcpp::Time traj_start = current_trajectory_->time_from_start();
