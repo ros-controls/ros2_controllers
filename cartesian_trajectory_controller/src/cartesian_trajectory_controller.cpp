@@ -405,8 +405,7 @@ bool CartesianTrajectoryController::solve_ik_along_path(
     // Damped least squares always returns a finite step, so only the residual shows that
     // the target was out of reach or the chain is near a singularity (#2758). One step lags
     // a moving target slightly; a few more close that lag but never reach an unreachable pose.
-    Eigen::Matrix<double, 7, 1> x_target =
-      to_pose_vector(target_position, target_orientation);
+    Eigen::Matrix<double, 7, 1> x_target = to_pose_vector(target_position, target_orientation);
     double position_error = 0.0;
     double orientation_error = 0.0;
     for (int64_t iteration = 0; iteration < ctc_params_.ik.max_iterations; ++iteration)
