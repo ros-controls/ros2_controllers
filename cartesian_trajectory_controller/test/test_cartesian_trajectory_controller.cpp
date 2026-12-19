@@ -859,21 +859,45 @@ TEST_F(CartesianTrajectoryControllerTest, past_stamp_starts_now)
   EXPECT_LT((fk(joint_values_).translation() - tgt.first).norm(), 1e-3);
 }
 
-// A future stamp is rejected, since deferred start is not supported yet.
-TEST_F(CartesianTrajectoryControllerTest, rejects_future_stamp)
+TEST_F(CartesianTrajectoryControllerTest, waits_for_future_stamp_from_rest)
 {
+  time_ = rclcpp::Clock(RCL_ROS_TIME).now();
   activate();
   const Eigen::Isometry3d x0 = fk(HOME);
   const auto tgt = offset_pose(x0, {0.03, 0.02, -0.02}, 0.10);
   auto msg = make_pose_msg(BASE, tgt.first, tgt.second, 1.0);
-  msg->header.stamp = controller_->get_node()->now() + rclcpp::Duration::from_seconds(10.0);
-
-  trajectory_msgs::msg::JointTrajectory joint_traj;
-  EXPECT_FALSE(controller_->build_joint_trajectory(*msg, joint_traj));
+  msg->header.stamp = time_ + rclcpp::Duration::from_seconds(0.8);
 
   controller_->reference_callback(msg);
   run(50);
-  EXPECT_LT(joint_travel(), 1e-6) << "motion produced for a future stamp";
+  EXPECT_LT(joint_travel(), 1e-6);
+  run(140);
+  EXPECT_LT((fk(joint_values_).translation() - tgt.first).norm(), 1e-3);
+}
+
+TEST_F(CartesianTrajectoryControllerTest, future_replacement_continues_old_motion_until_start)
+{
+  time_ = rclcpp::Clock(RCL_ROS_TIME).now();
+  activate(1e-4);
+  const Eigen::Isometry3d x0 = fk(HOME);
+  const auto first = offset_pose(x0, {0.08, 0.0, -0.03}, 0.05);
+  controller_->reference_callback(make_pose_msg(BASE, first.first, first.second, 2.0));
+  run(50);
+  const auto before_replacement = joint_values_;
+
+  const auto target = offset_pose(x0, {0.06, 0.04, -0.02}, 0.15);
+  auto replacement = make_pose_msg(BASE, target.first, target.second, 1.0);
+  replacement->header.stamp = time_ + rclcpp::Duration::from_seconds(0.6);
+  controller_->reference_callback(replacement);
+
+  std::vector<std::vector<double>> positions;
+  record(75, positions);
+  const Eigen::Vector3d before_start = fk(positions[58]).translation();
+  EXPECT_GT((before_start - fk(before_replacement).translation()).norm(), 1e-2);
+  EXPECT_NEAR(before_start.y(), x0.translation().y(), 1e-3);
+  expect_velocity_continuous_at(positions, 59);
+  run(100);
+  EXPECT_LT((fk(joint_values_).translation() - target.first).norm(), 1e-3);
 }
 
 int main(int argc, char ** argv)

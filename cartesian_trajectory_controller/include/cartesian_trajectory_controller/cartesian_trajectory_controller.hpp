@@ -44,9 +44,10 @@ class CartesianTrajectory;
  * path densely and runs differential inverse kinematics to produce an ordinary joint-space
  * trajectory. The joint trajectory is handed to JTC, whose update loop executes it unchanged.
  *
- * IK runs once per incoming message in the (non-RT) subscription callback, so the real-time loop
- * stays pure JTC. The ``joints`` parameter names the real robot joints; the kinematics plugin
- * (kinematics_interface, KDL by default) provides the forward kinematics and Jacobian.
+ * IK runs once per incoming message in the (non-RT) subscription callback. The real-time loop
+ * uses JTC's joint trajectory interpolation. The ``joints`` parameter names the real robot joints;
+ * the kinematics plugin (kinematics_interface, KDL by default) provides the forward kinematics
+ * and Jacobian.
  */
 class CartesianTrajectoryController : public joint_trajectory_controller::JointTrajectoryController
 {
@@ -58,6 +59,12 @@ public:
   controller_interface::CallbackReturn on_configure(
     const rclcpp_lifecycle::State & previous_state) override;
 
+  controller_interface::CallbackReturn on_activate(
+    const rclcpp_lifecycle::State & previous_state) override;
+
+  controller_interface::return_type update(
+    const rclcpp::Time & time, const rclcpp::Duration & period) override;
+
 protected:
   /// Convert an incoming Cartesian chunk into a joint trajectory and install it into JTC.
   void reference_callback(std::shared_ptr<trajectory_msgs::msg::MultiDOFJointTrajectory> msg);
@@ -68,6 +75,16 @@ protected:
     trajectory_msgs::msg::JointTrajectory & joint_traj);
 
 private:
+  struct ActiveTrajectory
+  {
+    joint_trajectory_controller::Trajectory trajectory;
+    rclcpp::Time update_time{0, 0, RCL_ROS_TIME};
+    rclcpp::Time playback_time{0, 0, RCL_ROS_TIME};
+    double scaling_factor = 1.0;
+    bool can_blend = false;
+  };
+  realtime_tools::RealtimeThreadSafeBox<ActiveTrajectory> active_trajectory_;
+
   /// Build the timed Cartesian waypoints: the current pose as waypoint 0, then the message poses
   /// (message timing if present, otherwise synthesized from the max Cartesian/angular speeds).
   bool build_cartesian_waypoints(
