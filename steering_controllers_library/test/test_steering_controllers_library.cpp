@@ -1315,6 +1315,124 @@ TEST_F(SteeringControllersLibraryTest, expired_reference_ramps_traction_with_fix
   EXPECT_DOUBLE_EQ(command(CMD_STEER_LEFT_WHEEL), left_steering);
 }
 
+TEST_F(SteeringControllersLibraryTest, expired_reference_stops_when_deceleration_is_zero)
+{
+  auto options = controller_->define_custom_node_options();
+  options.append_parameter_override("linear.x.max_deceleration", 0.0);
+  SetUpController("test_steering_controllers_library", options);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  auto time = controller_->get_node()->now();
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  ControllerReferenceMsg reference;
+  reference.header.stamp = time;
+  reference.twist.linear.x = 1.0;
+  reference.twist.angular.z = 0.25;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  ASSERT_GT(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+
+  ASSERT_EQ(controller_->update(time + period * 2, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
+
+  // An unset reverse deceleration falls back to max_acceleration. Enable a zero fallback after
+  // the reverse command has been applied so that the stop path is tested from a moving state.
+  time += period * 3;
+  reference.header.stamp = time;
+  reference.twist.linear.x = -1.0;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  ASSERT_LT(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  ASSERT_TRUE(controller_->get_node()
+                ->set_parameter(rclcpp::Parameter("linear.x.max_acceleration", 0.0))
+                .successful);
+  ASSERT_EQ(controller_->update(time + period * 2, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
+}
+
+TEST_F(SteeringControllersLibraryTest, expired_reference_stops_after_partial_traction_write)
+{
+  auto options = controller_->define_custom_node_options();
+  options.append_parameter_override("linear.x.max_deceleration", -1.0);
+  SetUpController("test_steering_controllers_library", options);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const auto time = controller_->get_node()->now();
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  ControllerReferenceMsg reference;
+  reference.header.stamp = time;
+  reference.twist.linear.x = 0.3;
+  reference.twist.angular.z = 0.0;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  const double right_speed = command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value();
+  ASSERT_GT(right_speed, 0.0);
+
+  reference.twist.linear.x = 1.0;
+  controller_->input_ref_.set(reference);
+  std::unique_lock<std::shared_mutex> lock(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_mutex());
+  auto write_result =
+    std::async(std::launch::async, [&]() { return controller_->update(time, period); });
+  const bool returned = write_result.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+  lock.unlock();
+  ASSERT_EQ(write_result.get(), controller_interface::return_type::OK);
+  ASSERT_TRUE(returned);
+  ASSERT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), right_speed);
+  ASSERT_GT(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), right_speed);
+
+  ASSERT_EQ(controller_->update(time + period * 2, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
+}
+
+TEST_F(SteeringControllersLibraryTest, accepts_republished_reference_after_timeout_becomes_zero)
+{
+  SetUpController("test_steering_controllers_library");
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+  const auto time = controller_->get_node()->now();
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  ControllerReferenceMsg reference;
+  reference.header.stamp = time;
+  reference.twist.linear.x = 0.7;
+  reference.twist.angular.z = 0.0;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  const double right_speed = command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value();
+  ASSERT_GT(right_speed, 0.0);
+
+  const auto expired_time = time + period * 2;
+  ASSERT_EQ(controller_->update(expired_time, period), controller_interface::return_type::OK);
+  ASSERT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  ASSERT_TRUE(
+    controller_->get_node()->set_parameter(rclcpp::Parameter("reference_timeout", 0.0)).successful);
+  ASSERT_EQ(controller_->update(expired_time, period), controller_interface::return_type::OK);
+  ASSERT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+  // The unused field lets the test observe receipt without changing the stamp or control twist.
+  reference.twist.linear.y = 1.0;
+  for (int i = 0; i < 100 && controller_->input_ref_.get().twist.linear.y != 1.0; ++i)
+  {
+    command_publisher_->publish(reference);
+    executor.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_DOUBLE_EQ(controller_->input_ref_.get().twist.linear.y, 1.0);
+  executor.cancel();
+
+  ASSERT_EQ(controller_->update(expired_time, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), right_speed);
+  ASSERT_EQ(
+    controller_->update(expired_time + period, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+}
+
 TEST_F(SteeringControllersLibraryTest, odometry_set_service)
 {
   // 0. Initialize and Activate

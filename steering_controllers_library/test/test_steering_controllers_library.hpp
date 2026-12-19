@@ -75,6 +75,10 @@ class TestableAckermannSteeringController
   FRIEND_TEST(SteeringControllersLibraryTest, test_position_feedback_ref_timeout);
   FRIEND_TEST(SteeringControllersLibraryTest, test_velocity_feedback_ref_timeout);
   FRIEND_TEST(SteeringControllersLibraryTest, expired_reference_ramps_traction_with_fixed_steering);
+  FRIEND_TEST(SteeringControllersLibraryTest, expired_reference_stops_when_deceleration_is_zero);
+  FRIEND_TEST(SteeringControllersLibraryTest, expired_reference_stops_after_partial_traction_write);
+  FRIEND_TEST(
+    SteeringControllersLibraryTest, accepts_republished_reference_after_timeout_becomes_zero);
   FRIEND_TEST(SteeringControllersLibraryTest, applies_velocity_limits_to_references);
   FRIEND_TEST(SteeringControllersLibraryTest, test_speed_limiter_runtime_update);
   FRIEND_TEST(SteeringControllersLibraryTest, test_reset_buffers_clears_limiter_state);

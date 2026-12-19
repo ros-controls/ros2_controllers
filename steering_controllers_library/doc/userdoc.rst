@@ -36,7 +36,9 @@ Other relevant features are:
   a ``NaN`` ``max_velocity``, ``max_acceleration`` or ``max_jerk`` disables that group.
   Other unset limits use the fallbacks in the parameter descriptions below. The limits can be
   changed at runtime. When a topic reference expires, the traction wheels decelerate towards zero
-  while holding the steering angle. A missing or non-finite reference stops traction immediately.
+  while holding the steering angle. If the effective deceleration is zero or the last traction
+  commands were not all written successfully, the timeout instead commands zero traction.
+  A missing or non-finite reference also stops traction immediately.
 
 The command for the wheels are calculated using ``odometry`` library where based on concrete kinematics traction and steering commands are calculated.
 
