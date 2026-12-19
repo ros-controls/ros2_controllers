@@ -91,10 +91,9 @@ CartesianTrajectory::CartesianTrajectory(
     trajectory_msgs::msg::JointTrajectory run;
     run.points.assign(channels.points.begin() + first, channels.points.begin() + last + 1);
     // only the first run continues the current motion; later runs start from a stop
-    const std::vector<double> start_velocity =
-      r == 0 ? std::vector<double>{initial_velocity.x(), initial_velocity.y(), initial_velocity.z(),
-                                   initial_angular_speed}
-             : std::vector<double>(4, 0.0);
+    const std::vector<double> initial_start = {
+      initial_velocity.x(), initial_velocity.y(), initial_velocity.z(), initial_angular_speed};
+    const std::vector<double> start_velocity = r == 0 ? initial_start : std::vector<double>(4, 0.0);
     if (!joint_trajectory_controller::fill_cubic_spline_velocities(run, start_velocity))
     {
       return;

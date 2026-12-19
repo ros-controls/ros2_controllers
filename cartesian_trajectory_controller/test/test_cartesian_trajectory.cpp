@@ -252,9 +252,9 @@ TEST(TestCartesianTrajectory, synthesized_multi_waypoint_timing_respects_speed_l
     for (size_t i = 1; i < positions.size(); ++i)
     {
       times.push_back(
-        times.back() + cartesian_trajectory_controller::min_segment_duration(
-                         positions[i - 1], identity, positions[i], identity, max_linear,
-                         max_angular, 0.01));
+        times.back() +
+        cartesian_trajectory_controller::min_segment_duration(
+          positions[i - 1], identity, positions[i], identity, max_linear, max_angular, 0.01));
     }
     const CartesianTrajectory traj(times, positions, orientations);
 
@@ -270,8 +270,8 @@ TEST(TestCartesianTrajectory, synthesized_multi_waypoint_timing_respects_speed_l
       p_prev = p;
     }
     EXPECT_LE(peak_linear, max_linear + 1e-6)
-      << "waypoints x = " << xs[0] << " -> " << xs[1] << " -> " << xs[2]
-      << " peak at " << peak_linear << " m/s";
+      << "waypoints x = " << xs[0] << " -> " << xs[1] << " -> " << xs[2] << " peak at "
+      << peak_linear << " m/s";
   }
 }
 
