@@ -116,6 +116,36 @@ TEST_F(TricycleSteeringControllerSingleTractionTest, update_success)
     controller_interface::return_type::OK);
 }
 
+TEST_F(
+  TricycleSteeringControllerSingleTractionTest, expired_turn_in_place_uses_angular_deceleration)
+{
+  SetUpController();
+  auto node = controller_->get_node();
+  ASSERT_TRUE(node->set_parameter(rclcpp::Parameter("reference_timeout", 0.1)).successful);
+  ASSERT_TRUE(
+    node->set_parameter(rclcpp::Parameter("angular.z.max_deceleration", -1.0)).successful);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const auto time = node->now();
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  ControllerReferenceMsg reference;
+  reference.header.stamp = time;
+  reference.twist.linear.x = 5e-7;
+  reference.twist.angular.z = 1.0;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  const auto & traction = command_itfs_[CMD_TRACTION_SINGLE_WHEEL];
+  const auto & steering = command_itfs_[CMD_SINGLE_TRACTION_STEER_WHEEL];
+  const double initial_speed = traction->get_optional().value();
+  const double steering_angle = steering->get_optional().value();
+  ASSERT_GT(initial_speed, 0.0);
+
+  ASSERT_EQ(controller_->update(time + period * 2, period), controller_interface::return_type::OK);
+  EXPECT_NEAR(traction->get_optional().value(), 0.9 * initial_speed, COMMON_THRESHOLD);
+  EXPECT_DOUBLE_EQ(steering->get_optional().value(), steering_angle);
+}
+
 TEST_F(TricycleSteeringControllerSingleTractionTest, deactivate_success)
 {
   SetUpController();

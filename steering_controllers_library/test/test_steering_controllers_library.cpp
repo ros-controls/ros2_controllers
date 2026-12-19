@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <future>
@@ -290,9 +291,6 @@ TEST_F(SteeringControllersLibraryTest, test_position_feedback_ref_timeout)
   {
     EXPECT_TRUE(std::isnan(interface->get_optional().value()));
   }
-  ASSERT_TRUE(std::isnan(controller_->input_ref_.get().twist.linear.x));
-  ASSERT_TRUE(std::isnan(controller_->input_ref_.get().twist.angular.z));
-
   // Wheel velocities should reset to 0
   EXPECT_EQ(controller_->command_interfaces_[0].get_optional().value(), 0);
   EXPECT_EQ(controller_->command_interfaces_[1].get_optional().value(), 0);
@@ -390,9 +388,6 @@ TEST_F(SteeringControllersLibraryTest, test_velocity_feedback_ref_timeout)
   {
     EXPECT_TRUE(std::isnan(interface->get_optional().value()));
   }
-  ASSERT_TRUE(std::isnan(controller_->input_ref_.get().twist.linear.x));
-  ASSERT_TRUE(std::isnan(controller_->input_ref_.get().twist.angular.z));
-
   // Wheel velocities should reset to 0
   EXPECT_EQ(controller_->command_interfaces_[0].get_optional().value(), 0);
   EXPECT_EQ(controller_->command_interfaces_[1].get_optional().value(), 0);
@@ -784,7 +779,7 @@ TEST_F(SteeringControllersLibraryTest, test_limiter_ramps_up_again_after_referen
     linear / WHEELS_RADIUS_,
     controller_->command_interfaces_[CMD_TRACTION_RIGHT_WHEEL].get_optional().value(), 1e-3);
 
-  // A reference gap (timeout or NaN) stops the traction wheels immediately.
+  // A missing chained reference stops the traction wheels immediately.
   const double nan = std::numeric_limits<double>::quiet_NaN();
   update_with(nan, nan);
   ASSERT_DOUBLE_EQ(
@@ -1258,6 +1253,293 @@ TEST_F(SteeringControllersLibraryTest, test_open_loop_update_timeout)
 
   // stale ref should zero out open-loop internal velocity
   EXPECT_DOUBLE_EQ(controller_->last_linear_velocity_, 0.0);
+}
+
+TEST_F(SteeringControllersLibraryTest, expired_reference_ramps_traction_with_fixed_steering)
+{
+  auto options = controller_->define_custom_node_options();
+  options.append_parameter_override("open_loop", true);
+  options.append_parameter_override("reference_timeout", 0.2);
+  options.append_parameter_override("linear.x.max_deceleration", -1.0);
+  SetUpController("test_steering_controllers_library", options);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  const auto clock = controller_->get_node()->get_clock();
+  auto time = clock->now();
+  ControllerReferenceMsg reference;
+  reference.header.stamp = time;
+  reference.twist.linear.x = 1.0;
+  reference.twist.angular.z = 0.25;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+
+  const auto command = [&](size_t index)
+  { return controller_->command_interfaces_[index].get_optional().value(); };
+  const double right_speed = command(CMD_TRACTION_RIGHT_WHEEL);
+  const double left_speed = command(CMD_TRACTION_LEFT_WHEEL);
+  const double right_steering = command(CMD_STEER_RIGHT_WHEEL);
+  const double left_steering = command(CMD_STEER_LEFT_WHEEL);
+  ASSERT_GT(std::abs(right_speed - left_speed), 0.1);
+  ASSERT_GT(std::abs(right_steering), 0.1);
+
+  time += period * 2.0;
+  for (int step = 1; step <= 11; ++step)
+  {
+    time += period;
+    ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+    const double expected_scale = std::max(0.0, 1.0 - step * period.seconds());
+    EXPECT_NEAR(command(CMD_TRACTION_RIGHT_WHEEL), right_speed * expected_scale, 1e-9);
+    EXPECT_NEAR(command(CMD_TRACTION_LEFT_WHEEL), left_speed * expected_scale, 1e-9);
+    EXPECT_DOUBLE_EQ(command(CMD_STEER_RIGHT_WHEEL), right_steering);
+    EXPECT_DOUBLE_EQ(command(CMD_STEER_LEFT_WHEEL), left_steering);
+  }
+
+  time += period;
+  reference.header.stamp = time;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  time += period * 3.0;
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  ASSERT_GT(command(CMD_TRACTION_RIGHT_WHEEL), 0.0);
+
+  time += period;
+  reference.header.stamp = time;
+  reference.twist.linear.x = std::numeric_limits<double>::quiet_NaN();
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command(CMD_TRACTION_RIGHT_WHEEL), 0.0);
+  EXPECT_DOUBLE_EQ(command(CMD_TRACTION_LEFT_WHEEL), 0.0);
+  EXPECT_DOUBLE_EQ(command(CMD_STEER_RIGHT_WHEEL), right_steering);
+  EXPECT_DOUBLE_EQ(command(CMD_STEER_LEFT_WHEEL), left_steering);
+}
+
+TEST_F(SteeringControllersLibraryTest, expired_reference_stops_when_deceleration_is_zero)
+{
+  auto options = controller_->define_custom_node_options();
+  options.append_parameter_override("linear.x.max_deceleration", 0.0);
+  SetUpController("test_steering_controllers_library", options);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  auto time = controller_->get_node()->now();
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  ControllerReferenceMsg reference;
+  reference.header.stamp = time;
+  reference.twist.linear.x = 1.0;
+  reference.twist.angular.z = 0.25;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  ASSERT_GT(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+
+  ASSERT_EQ(controller_->update(time + period * 2, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
+
+  // An unset reverse deceleration falls back to max_acceleration. Enable a zero fallback after
+  // the reverse command has been applied so that the stop path is tested from a moving state.
+  time += period * 3;
+  reference.header.stamp = time;
+  reference.twist.linear.x = -1.0;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  ASSERT_LT(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  ASSERT_TRUE(controller_->get_node()
+                ->set_parameter(rclcpp::Parameter("linear.x.max_acceleration", 0.0))
+                .successful);
+  ASSERT_EQ(controller_->update(time + period * 2, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
+}
+
+TEST_F(SteeringControllersLibraryTest, expired_reference_stops_after_partial_traction_write)
+{
+  auto options = controller_->define_custom_node_options();
+  options.append_parameter_override("linear.x.max_deceleration", -1.0);
+  SetUpController("test_steering_controllers_library", options);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const auto time = controller_->get_node()->now();
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  ControllerReferenceMsg reference;
+  reference.header.stamp = time;
+  reference.twist.linear.x = 0.3;
+  reference.twist.angular.z = 0.0;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  const double right_speed = command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value();
+  ASSERT_GT(right_speed, 0.0);
+
+  reference.twist.linear.x = 1.0;
+  controller_->input_ref_.set(reference);
+  std::unique_lock<std::shared_mutex> lock(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_mutex());
+  auto write_result =
+    std::async(std::launch::async, [&]() { return controller_->update(time, period); });
+  const bool returned = write_result.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+  lock.unlock();
+  ASSERT_EQ(write_result.get(), controller_interface::return_type::OK);
+  ASSERT_TRUE(returned);
+  ASSERT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), right_speed);
+  ASSERT_GT(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), right_speed);
+
+  ASSERT_EQ(controller_->update(time + period * 2, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
+}
+
+TEST_F(SteeringControllersLibraryTest, accepts_republished_reference_after_timeout_becomes_zero)
+{
+  SetUpController("test_steering_controllers_library");
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+  const auto time = controller_->get_node()->now();
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  ControllerReferenceMsg reference;
+  reference.header.stamp = time;
+  reference.twist.linear.x = 0.7;
+  reference.twist.angular.z = 0.0;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  const double right_speed = command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value();
+  ASSERT_GT(right_speed, 0.0);
+
+  const auto expired_time = time + period * 2;
+  ASSERT_EQ(controller_->update(expired_time, period), controller_interface::return_type::OK);
+  ASSERT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  ASSERT_TRUE(
+    controller_->get_node()->set_parameter(rclcpp::Parameter("reference_timeout", 0.0)).successful);
+  ASSERT_EQ(controller_->update(expired_time, period), controller_interface::return_type::OK);
+  ASSERT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+  // The unused field lets the test observe receipt without changing the stamp or control twist.
+  reference.twist.linear.y = 1.0;
+  for (int i = 0; i < 100 && controller_->input_ref_.get().twist.linear.y != 1.0; ++i)
+  {
+    command_publisher_->publish(reference);
+    executor.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_DOUBLE_EQ(controller_->input_ref_.get().twist.linear.y, 1.0);
+  executor.cancel();
+
+  ASSERT_EQ(controller_->update(expired_time, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), right_speed);
+  ASSERT_EQ(
+    controller_->update(expired_time + period, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+}
+
+TEST_F(SteeringControllersLibraryTest, expired_reference_stops_after_partial_steering_write)
+{
+  auto options = controller_->define_custom_node_options();
+  options.append_parameter_override("open_loop", true);
+  options.append_parameter_override("linear.x.max_deceleration", -1.0);
+  SetUpController("test_steering_controllers_library", options);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const auto time = controller_->get_node()->now();
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  ControllerReferenceMsg reference;
+  reference.header.stamp = time;
+  reference.twist.linear.x = 1.0;
+  reference.twist.angular.z = 0.0;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  const double right_angle = command_itfs_[CMD_STEER_RIGHT_WHEEL]->get_optional().value();
+
+  reference.twist.angular.z = 0.25;
+  controller_->input_ref_.set(reference);
+  std::unique_lock<std::shared_mutex> lock(command_itfs_[CMD_STEER_RIGHT_WHEEL]->get_mutex());
+  auto write_result =
+    std::async(std::launch::async, [&]() { return controller_->update(time, period); });
+  const bool returned = write_result.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+  lock.unlock();
+  ASSERT_EQ(write_result.get(), controller_interface::return_type::OK);
+  ASSERT_TRUE(returned);
+  ASSERT_DOUBLE_EQ(command_itfs_[CMD_STEER_RIGHT_WHEEL]->get_optional().value(), right_angle);
+  ASSERT_GT(
+    std::abs(
+      command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value() -
+      command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value()),
+    0.1);
+
+  ASSERT_EQ(controller_->update(time + period * 2, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_TRACTION_LEFT_WHEEL]->get_optional().value(), 0.0);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_STEER_RIGHT_WHEEL]->get_optional().value(), right_angle);
+}
+
+TEST_F(SteeringControllersLibraryTest, timeout_respects_jerk_and_resumes_from_ramped_speed)
+{
+  auto options = controller_->define_custom_node_options();
+  options.append_parameter_override("open_loop", true);
+  options.append_parameter_override("linear.x.max_acceleration", 0.5);
+  options.append_parameter_override("linear.x.max_deceleration", -1.0);
+  options.append_parameter_override("linear.x.max_jerk", 5.0);
+  SetUpController("test_steering_controllers_library", options);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  auto time = controller_->get_node()->now();
+  const auto period = rclcpp::Duration::from_seconds(0.1);
+  ControllerReferenceMsg reference;
+  reference.twist.linear.x = 0.4;
+  reference.twist.angular.z = 0.0;
+  const auto speed = [&]()
+  { return command_itfs_[CMD_TRACTION_RIGHT_WHEEL]->get_optional().value() * WHEELS_RADIUS_; };
+  for (int i = 0; i < 12; ++i)
+  {
+    time += period;
+    reference.header.stamp = time;
+    controller_->input_ref_.set(reference);
+    ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  }
+  ASSERT_NEAR(speed(), 0.4, 1e-9);
+
+  time += period * 2;
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  // Jerk initially permits a 0.05 m/s reduction, less than the deceleration cap of 0.1 m/s.
+  ASSERT_NEAR(speed(), 0.35, 1e-9);
+  time += period;
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  ASSERT_NEAR(speed(), 0.25, 1e-9);
+
+  // With jerk disabled, the resumed reference can rise by exactly one acceleration step.
+  ASSERT_TRUE(controller_->get_node()
+                ->set_parameter(
+                  rclcpp::Parameter("linear.x.max_jerk", std::numeric_limits<double>::quiet_NaN()))
+                .successful);
+  time += period;
+  reference.header.stamp = time;
+  controller_->input_ref_.set(reference);
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  EXPECT_NEAR(speed(), 0.30, 1e-9);
+
+  for (int i = 0; i < 4; ++i)
+  {
+    time += period;
+    reference.header.stamp = time;
+    controller_->input_ref_.set(reference);
+    ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  }
+  ASSERT_NEAR(speed(), 0.4, 1e-9);
+  ASSERT_TRUE(
+    controller_->get_node()->set_parameter(rclcpp::Parameter("linear.x.max_jerk", 0.0)).successful);
+
+  time += period * 2;
+  ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  EXPECT_NEAR(speed(), 0.30, 1e-9);
+  for (int i = 0; i < 4; ++i)
+  {
+    time += period;
+    ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
+  }
+  EXPECT_NEAR(speed(), 0.0, 1e-9);
 }
 
 TEST_F(SteeringControllersLibraryTest, odometry_set_service)

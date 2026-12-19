@@ -63,6 +63,8 @@ class TestableTricycleSteeringControllerSingleTraction
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, check_exported_interfaces);
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, activate_success);
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, update_success);
+  FRIEND_TEST(
+    TricycleSteeringControllerSingleTractionTest, expired_turn_in_place_uses_angular_deceleration);
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, deactivate_success);
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, reactivate_success);
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, test_update_logic);
