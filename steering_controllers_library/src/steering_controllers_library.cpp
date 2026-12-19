@@ -361,9 +361,11 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
     TimeoutState timeout;
     timeout.traction.resize(params_.traction_joints_names.size());
     timeout.publisher = std::move(publisher);
-    std::atomic_store(
-      &rt_limited_velocity_publisher_,
-      std::shared_ptr<LimitedVelocityPublisher>(publisher_ptr, std::move(timeout)));
+    auto publisher_with_state =
+      std::shared_ptr<LimitedVelocityPublisher>(publisher_ptr, std::move(timeout));
+    // Synchronize publisher replacement with reference callbacks using the box's existing lock.
+    input_ref_.set([&](ControllerTwistReferenceMsg &)
+                   { rt_limited_velocity_publisher_ = std::move(publisher_with_state); });
   }
   catch (const std::exception & e)
   {
@@ -500,18 +502,18 @@ void SteeringControllersLibrary::reference_callback(
 
   if (ref_timeout == rclcpp::Duration::from_seconds(0) || age_of_last_command <= ref_timeout)
   {
-    const auto publisher = std::atomic_load(&rt_limited_velocity_publisher_);
-    auto * timeout = std::get_deleter<TimeoutState>(publisher);
-    if (timeout)
-    {
-      input_ref_.set(
-        [&](ControllerTwistReferenceMsg & reference)
+    bool recorded = false;
+    input_ref_.set(
+      [&](ControllerTwistReferenceMsg & reference)
+      {
+        if (auto * timeout = std::get_deleter<TimeoutState>(rt_limited_velocity_publisher_))
         {
           reference = *msg;
           ++timeout->received_sequence;
-        });
-    }
-    else
+          recorded = true;
+        }
+      });
+    if (!recorded)
     {
       input_ref_.set(*msg);
     }
@@ -876,7 +878,13 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
     {
       const auto & value = steering_commands[i];
 
-      if (!command_interfaces_[i + params_.traction_joints_names.size()].set_value(value))
+      const bool written =
+        command_interfaces_[i + params_.traction_joints_names.size()].set_value(value);
+      if (timeout)
+      {
+        timeout->command_written &= written && std::isfinite(value);
+      }
+      if (!written)
       {
         RCLCPP_WARN(logger, "Unable to set steering command at index %zu: value = %f", i, value);
       }
