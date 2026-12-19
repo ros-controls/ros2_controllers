@@ -561,3 +561,48 @@ TEST_F(TestTricycleController, odometry_reset_service)
   ASSERT_EQ(State::PRIMARY_STATE_INACTIVE, state.id());
   executor.cancel();
 }
+
+TEST_F(TestTricycleController, deactivate_reactivate_clears_stale_buffers_and_limiter_history)
+{
+  ASSERT_EQ(
+    InitController(
+      traction_joint_name, steering_joint_name,
+      {rclcpp::Parameter("wheel_radius", 1.0),
+       rclcpp::Parameter("traction.max_acceleration", 1.0)}),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(controller_->configure().id(), State::PRIMARY_STATE_INACTIVE);
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+
+  assignResources();
+  ASSERT_EQ(controller_->get_node()->activate().id(), State::PRIMARY_STATE_ACTIVE);
+
+  // Drive forward so previous_commands_ and received_velocity_msg_ptr_ hold non-zero state
+  publish(1.5, 0.0);
+  controller_->wait_for_twist(executor);
+  const auto command = controller_->getLastReceivedTwist();
+  ASSERT_NE(command, nullptr);
+
+  auto test_time = rclcpp::Time(command->header.stamp);
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  for (int i = 0; i < 40; ++i)
+  {
+    test_time += period;
+    ASSERT_EQ(controller_->update(test_time, period), controller_interface::return_type::OK);
+  }
+  ASSERT_GT(traction_joint_vel_cmd_->get_optional().value(), 0.3);
+
+  // Deactivate (halts traction), wait past cmd_vel_timeout, and reactivate with NO new commands
+  ASSERT_EQ(controller_->get_node()->deactivate().id(), State::PRIMARY_STATE_INACTIVE);
+  test_time += rclcpp::Duration::from_seconds(10.0);
+  assignResources();
+  ASSERT_EQ(controller_->get_node()->activate().id(), State::PRIMARY_STATE_ACTIVE);
+
+  // First update after zero-command reactivation must command 0.0 traction velocity
+  test_time += period;
+  ASSERT_EQ(controller_->update(test_time, period), controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(0.0, traction_joint_vel_cmd_->get_optional().value());
+
+  executor.cancel();
+}
