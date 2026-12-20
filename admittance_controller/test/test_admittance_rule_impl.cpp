@@ -14,20 +14,14 @@
 //
 // Authors: Julia Jia
 
-<<<<<<< HEAD
 #define _USE_MATH_DEFINES
 
-=======
->>>>>>> 8bb3727 ([Admittance] applies control frame transform to mass matrix (#1139))
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
-<<<<<<< HEAD
 #include <cmath>
-=======
->>>>>>> 8bb3727 ([Admittance] applies control frame transform to mass matrix (#1139))
 #include <memory>
 
 #include "admittance_controller/admittance_rule.hpp"
@@ -42,10 +36,6 @@ namespace test
 
 // Type aliases for Eigen types to avoid comma issues in MOCK_METHOD
 using Vector6d = Eigen::Matrix<double, 6, 1>;
-<<<<<<< HEAD
-=======
-using Vector7d = Eigen::Matrix<double, 7, 1>;
->>>>>>> 8bb3727 ([Admittance] applies control frame transform to mass matrix (#1139))
 using Jacobian6xN = Eigen::Matrix<double, 6, Eigen::Dynamic>;
 using JacobianNx6 = Eigen::Matrix<double, Eigen::Dynamic, 6>;
 
@@ -76,11 +66,6 @@ public:
   MOCK_METHOD(
     bool, calculate_jacobian_inverse, (const Eigen::VectorXd &, const std::string &, JacobianNx6 &),
     (override));
-<<<<<<< HEAD
-=======
-  MOCK_METHOD(
-    bool, calculate_frame_difference, (Vector7d &, Vector7d &, double, Vector6d &), (override));
->>>>>>> 8bb3727 ([Admittance] applies control frame transform to mass matrix (#1139))
 };
 
 // Testable AdmittanceRule exposes protected members for direct testing
@@ -178,7 +163,6 @@ private:
   }
 
 protected:
-<<<<<<< HEAD
   // Configure mock kinematics with a deterministic link transform.
   void setupMockKinematics(const Eigen::Isometry3d & link_transform = Eigen::Isometry3d::Identity())
   {
@@ -192,18 +176,6 @@ protected:
             transform = link_transform;
             return true;
           }));
-=======
-  // Configure mock kinematics to use identity transformations
-  // This isolates mass matrix transformation logic from actual robot kinematics
-  void setupMockKinematics()
-  {
-    // All transforms are identity - no rotation or translation
-    EXPECT_CALL(
-      *mock_kinematics_ptr_, calculate_link_transform(::testing::_, ::testing::_, ::testing::_))
-      .WillRepeatedly(
-        ::testing::DoAll(
-          ::testing::SetArgReferee<2>(Eigen::Isometry3d::Identity()), ::testing::Return(true)));
->>>>>>> 8bb3727 ([Admittance] applies control frame transform to mass matrix (#1139))
 
     // Use identity Jacobian: cartesian deltas = joint deltas
     // This allows mass matrix effects to propagate directly to joint space
@@ -306,11 +278,7 @@ protected:
   MockKinematicsInterface * mock_kinematics_ptr_;
 };
 
-<<<<<<< HEAD
 // Verify that calculate_admittance_rule succeeds with rotated control frame
-=======
-// Test 1: Verify that calculate_admittance_rule succeeds with rotated control frame
->>>>>>> 8bb3727 ([Admittance] applies control frame transform to mass matrix (#1139))
 // and produces motion when force is applied
 // cppcheck-suppress syntaxError
 // To suppress the warning reported by cppcheck for complex macro expansion
@@ -341,7 +309,6 @@ TEST_F(MassMatrixTransformationTest, mass_matrix_transformation_consistency)
   EXPECT_GT(state.joint_pos.norm(), 0.0) << "Should produce motion when force is applied";
 }
 
-<<<<<<< HEAD
 TEST(AdmittanceStateTest, initializes_admittance_position_to_identity)
 {
   const AdmittanceState state(6);
@@ -387,9 +354,6 @@ TEST_F(MassMatrixTransformationTest, updates_admittance_position_from_relative_t
 }
 
 // Verify that higher mass in control frame results in less motion
-=======
-// Test 2: Verify that higher mass in control frame results in less motion
->>>>>>> 8bb3727 ([Admittance] applies control frame transform to mass matrix (#1139))
 // Physics expectation: F = ma, so higher mass -> lower acceleration -> less motion
 TEST_F(MassMatrixTransformationTest, mass_affects_motion_in_rotated_frame)
 {
@@ -428,24 +392,11 @@ TEST_F(MassMatrixTransformationTest, mass_affects_motion_in_rotated_frame)
   // Verify physics: higher mass -> less motion
   double motion_low = state_low.joint_pos.norm();
   double motion_high = state_high.joint_pos.norm();
-<<<<<<< HEAD
-  (void)motion_low;
-  (void)motion_high;
-
-  // EXPECT_GT(motion_low, motion_high)
-  //   << "Higher mass should result in smaller motion (F=ma)";
-  // behavior change with
-  // https://github.com/ros-controls/ros2_controllers/pull/1139
-}
-
-// Verify mass matrix transformation from control frame to base frame
-=======
 
   EXPECT_GT(motion_low, motion_high) << "Higher mass should result in smaller motion (F=ma)";
 }
 
-// Test 3: Verify mass matrix transformation from control frame to base frame
->>>>>>> 8bb3727 ([Admittance] applies control frame transform to mass matrix (#1139))
+// Verify mass matrix transformation from control frame to base frame
 // Test scenario: With control frame rotated (control z -> base x), varying the mass
 // in control z should affect the response to force applied in base x direction
 TEST_F(MassMatrixTransformationTest, mass_transformation_affects_base_frame_response)
@@ -485,17 +436,9 @@ TEST_F(MassMatrixTransformationTest, mass_transformation_affects_base_frame_resp
 
   // Key assertion: Mass in control z affects motion when force is in base x
   // This proves the mass matrix is correctly transformed from control to base frame
-<<<<<<< HEAD
-  // EXPECT_GT(motion_low, motion_high)
-  //   << "Mass in control z should affect response to force in base x, "
-  //   << "demonstrating correct mass matrix transformation";
-  // behavior change with
-  // https://github.com/ros-controls/ros2_controllers/pull/1139
-=======
   EXPECT_GT(motion_low, motion_high)
     << "Mass in control z should affect response to force in base x, "
     << "demonstrating correct mass matrix transformation";
->>>>>>> 8bb3727 ([Admittance] applies control frame transform to mass matrix (#1139))
 
   // Sanity checks: both cases should produce non-zero motion
   EXPECT_GT(motion_low, 0.0) << "Low mass should produce measurable motion";
