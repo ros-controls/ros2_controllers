@@ -1375,7 +1375,7 @@ TEST(TestTrajectory, sample_after_fill_is_smooth_not_staircase)
 // stays continuous across a chunk seam.
 TEST(TestTrajectory, fill_cubic_spline_velocities_clamps_start_velocity)
 {
-  const std::vector<std::vector<double>> positions{{{0.0}}, {{0.1}}, {{0.2}}, {{0.3}}};
+  const std::vector<std::vector<double>> positions{{0.0}, {0.1}, {0.2}, {0.3}};
   const double dt = 0.1;
   const double start_velocity = 0.8;
 
