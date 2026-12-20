@@ -39,6 +39,9 @@ Each incoming message is converted into a joint trajectory in four steps:
    Every segment rotates along the shorter arc, whatever the signs of the quaternions.
 3. The path is sampled every ``resample_dt`` seconds, and differential inverse kinematics is run at
    each sample to obtain the corresponding joint positions.
+   Up to ``ik.max_iterations`` steps are taken per sample. If the end effector is still further
+   from the path than ``ik.position_tolerance`` or ``ik.orientation_tolerance``, for example
+   because the pose is out of reach, the message is rejected and the arm keeps its current motion.
 4. The resulting joint trajectory is handed to the joint trajectory controller, which executes it in
    the real-time loop.
 
@@ -87,8 +90,7 @@ Known limitations
 * Only the ``~/cartesian_reference`` topic is handled; a Cartesian action interface is future work.
 * Joint limits are not checked, so a joint clamped by the controller manager makes the end effector
   leave the path without an error.
-* There is no redundancy resolution, singularity detection or inverse kinematics convergence check,
-  so an unreachable pose is not rejected.
+* There is no redundancy resolution or singularity detection.
 * A future ``header.stamp`` is rejected, since deferred start is not supported yet, see
   `#2760 <https://github.com/ros-controls/ros2_controllers/issues/2760>`__.
 * If building the trajectory takes longer than the rest of the current control cycle, the handoff
