@@ -35,6 +35,7 @@
 #include "sensor_msgs/msg/nav_sat_fix.hpp"
 
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using hardware_interface::LoanedStateInterface;
 using lifecycle_msgs::msg::State;
@@ -192,6 +193,25 @@ TEST_F(
   ASSERT_TRUE(configure_succeeds(gps_broadcaster_));
 
   ASSERT_TRUE(activate_succeeds(gps_broadcaster_));
+}
+
+TEST_F(GPSSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {sensor_name_param_, frame_id_, {"read_covariance_from_interface", true}});
+  const auto result = gps_broadcaster_->init(
+    create_ctrl_params(node_options, ros2_control_test_assets::minimal_robot_urdf));
+  ASSERT_EQ(result, controller_interface::return_type::OK);
+
+  ASSERT_TRUE(configure_succeeds(gps_broadcaster_));
+  const auto cmd_if_names = gps_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = gps_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, ::testing::SizeIs(8lu));
+
+  ASSERT_TRUE(cleanup_succeeds(gps_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(gps_broadcaster_));
+  EXPECT_EQ(gps_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(gps_broadcaster_->state_interface_configuration().names, state_if_names);
 }
 
 TEST_F(
