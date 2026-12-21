@@ -1139,8 +1139,8 @@ TEST_F(TestDiffDriveController, chainable_controller_chained_mode)
   // (Note: ordered_exported_reference_interfaces_ is protected, but this is
   // a FRIEND_TEST so we can use it)
   const double linear = 3.0;
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(linear);
-  controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(linear));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0));
 
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
