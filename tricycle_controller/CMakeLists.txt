@@ -90,6 +90,12 @@ if(BUILD_TESTING)
   target_link_libraries(test_traction_limiter
     tricycle_controller
   )
+
+  ament_add_gmock(test_steering_limiter
+    test/test_steering_limiter.cpp)
+  target_link_libraries(test_steering_limiter
+    tricycle_controller
+  )
 endif()
 
 install(
