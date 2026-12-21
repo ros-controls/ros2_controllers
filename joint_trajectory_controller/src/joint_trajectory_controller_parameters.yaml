@@ -234,6 +234,10 @@ joint_trajectory_controller:
       type: double,
       default_value: 0.01,
       description: "Default velocity tolerance for at the end of the trajectory that indicates that controlled system is stopped.
+      
+      Enforced whenever a velocity state interface is present, regardless of the configured command interfaces.
+      
+      Set to 0.0 to disable.
 
       Only used for joints whose joint specific stopped_velocity_tolerance is set to 0.0.",
     }

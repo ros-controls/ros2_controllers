@@ -21,6 +21,7 @@
 #include <memory>
 #include <queue>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -122,12 +123,13 @@ controller_interface::return_type DiffDriveController::update_reference_from_sub
 
   const auto age_of_last_command = time - command_msg_.header.stamp;
   const bool cmd_vel_timeout_disabled = cmd_vel_timeout_ == rclcpp::Duration::from_seconds(0.0);
+  bool reference_set = true;
   // Brake if cmd_vel has timeout, override the stored command.
   // A cmd_vel_timeout of 0.0 disables the timeout.
   if (!cmd_vel_timeout_disabled && age_of_last_command > cmd_vel_timeout_)
   {
-    ordered_exported_reference_interfaces_[0]->set_value(0.0);
-    ordered_exported_reference_interfaces_[1]->set_value(0.0);
+    reference_set &= ordered_exported_reference_interfaces_[0]->set_value(0.0);
+    reference_set &= ordered_exported_reference_interfaces_[1]->set_value(0.0);
     // Warn on the transition only: the timeout holds until a new command arrives.
     if (!command_timed_out_)
     {
@@ -139,14 +141,21 @@ controller_interface::return_type DiffDriveController::update_reference_from_sub
     std::isfinite(command_msg_.twist.linear.x) && std::isfinite(command_msg_.twist.angular.z))
   {
     command_timed_out_ = false;
-    ordered_exported_reference_interfaces_[0]->set_value(command_msg_.twist.linear.x);
-    ordered_exported_reference_interfaces_[1]->set_value(command_msg_.twist.angular.z);
+    reference_set &=
+      ordered_exported_reference_interfaces_[0]->set_value(command_msg_.twist.linear.x);
+    reference_set &=
+      ordered_exported_reference_interfaces_[1]->set_value(command_msg_.twist.angular.z);
   }
   else
   {
     RCLCPP_WARN_SKIPFIRST_THROTTLE(
       logger, *get_node()->get_clock(), warning_throttle_ms,
       "Command message contains NaNs. Not updating reference interfaces.");
+  }
+  if (!reference_set)
+  {
+    RCLCPP_WARN_THROTTLE(
+      logger, *get_node()->get_clock(), warning_throttle_ms, "Failed to set reference interfaces.");
   }
 
   previous_update_timestamp_ = time;
@@ -335,17 +344,17 @@ controller_interface::return_type DiffDriveController::update_and_write_commands
     (linear_command + angular_command * wheel_separation / 2.0) / right_wheel_radius;
 
   // Set wheels velocities:
-  bool set_command_result = true;
+  bool set_command_error = false;
   for (size_t index = 0; index < static_cast<size_t>(wheels_per_side_); ++index)
   {
-    set_command_result &=
-      registered_left_wheel_handles_[index].velocity.get().set_value(velocity_left);
-    set_command_result &=
-      registered_right_wheel_handles_[index].velocity.get().set_value(velocity_right);
+    set_command_error |=
+      !registered_left_wheel_handles_[index].velocity.get().set_value(velocity_left);
+    set_command_error |=
+      !registered_right_wheel_handles_[index].velocity.get().set_value(velocity_right);
   }
 
   RCLCPP_DEBUG_EXPRESSION(
-    logger, !set_command_result, "Unable to set the command to one of the command handles!");
+    logger, set_command_error, "Unable to set the command to one of the command handles!");
 
   return controller_interface::return_type::OK;
 }
@@ -678,7 +687,7 @@ void DiffDriveController::halt()
   {
     for (const auto & wheel_handle : wheel_handles)
     {
-      if (!wheel_handle.velocity.get().set_value(0.0))
+      if (!wheel_handle.velocity.get().set_value(0.0, std::numeric_limits<unsigned int>::max()))
       {
         RCLCPP_WARN(logger, "Failed to set wheel velocity to value 0.0");
       }
@@ -758,12 +767,12 @@ DiffDriveController::on_export_reference_interfaces_list()
 
   auto linear_interface = std::make_shared<hardware_interface::CommandInterface>(
     get_node()->get_name() + std::string("/linear"), hardware_interface::HW_IF_VELOCITY);
-  linear_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+  std::ignore = linear_interface->set_value(std::numeric_limits<double>::quiet_NaN());
   reference_interfaces.push_back(linear_interface);
 
   auto angular_interface = std::make_shared<hardware_interface::CommandInterface>(
     get_node()->get_name() + std::string("/angular"), hardware_interface::HW_IF_VELOCITY);
-  angular_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+  std::ignore = angular_interface->set_value(std::numeric_limits<double>::quiet_NaN());
   reference_interfaces.push_back(angular_interface);
 
   return reference_interfaces;
