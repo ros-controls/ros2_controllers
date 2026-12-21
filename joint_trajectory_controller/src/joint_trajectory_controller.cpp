@@ -319,18 +319,23 @@ controller_interface::return_type JointTrajectoryController::update(
     }
 
     // Sample expected state from the trajectory
-    current_trajectory_->sample(
+    const bool valid_desired = current_trajectory_->sample(
       traj_time_, interpolation_method_, state_desired_, start_segment_itr, end_segment_itr);
     state_desired_.time_from_start = traj_time_ - current_trajectory_->time_from_start();
 
     // Sample setpoint for next control cycle
+    TrajectoryPointConstIter next_start_segment_itr, next_end_segment_itr;
     const bool valid_point = current_trajectory_->sample(
-      traj_time_ + update_period_, interpolation_method_, command_next_, start_segment_itr,
-      end_segment_itr, false);
+      traj_time_ + update_period_, interpolation_method_, command_next_, next_start_segment_itr,
+      next_end_segment_itr, false);
 
     state_current_.time_from_start = time - current_trajectory_->time_from_start();
 
-    if (valid_point)
+    // Both samples must succeed: start_segment_itr, end_segment_itr, and state_desired_ are only
+    // populated when valid_desired is true (sample() returns false if traj_time_ <
+    // time_before_traj_msg_ without writing them), so skipping the cycle avoids dereferencing
+    // invalid iterators or evaluating tolerances, PID, and commands against a stale state_desired_.
+    if (valid_desired && valid_point)
     {
       const rclcpp::Time traj_start = current_trajectory_->time_from_start();
       // this is the time instance
@@ -1569,11 +1574,11 @@ void JointTrajectoryController::compute_error_for_joint(
   {
     error.positions[index] = desired.positions[index] - current.positions[index];
   }
-  if (
-    has_velocity_state_interface_ &&
-    (has_velocity_command_interface_ || has_effort_command_interface_))
+  if (has_velocity_state_interface_)
   {
-    error.velocities[index] = desired.velocities[index] - current.velocities[index];
+    error.velocities[index] = index < desired.velocities.size()
+                                ? desired.velocities[index] - current.velocities[index]
+                                : 0.0;
   }
   if (has_acceleration_state_interface_ && has_acceleration_command_interface_)
   {
