@@ -122,6 +122,48 @@ controller_interface::return_type IMUSensorBroadcaster::update(
   return controller_interface::return_type::OK;
 }
 
+<<<<<<< HEAD
+=======
+controller_interface::return_type IMUSensorBroadcaster::update_reference_from_subscribers(
+  const rclcpp::Time & /*time*/, const rclcpp::Duration & /*period*/)
+{
+  return controller_interface::return_type::OK;
+}
+
+std::vector<hardware_interface::StateInterface::SharedPtr>
+IMUSensorBroadcaster::on_export_state_interfaces_list()
+{
+  std::vector<hardware_interface::StateInterface::SharedPtr> exported_state_interfaces;
+
+  std::string export_prefix = get_node()->get_name();
+  if (!params_.sensor_name.empty())
+  {
+    // Update the prefix and get the proper IMU sensor naming
+    export_prefix = export_prefix + "/" + params_.sensor_name;
+  }
+
+  auto add_interface = [&](const std::string & name, double value)
+  {
+    auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, name);
+    std::ignore = si->set_value(value);
+    exported_state_interfaces.push_back(si);
+  };
+
+  add_interface("orientation.x", state_message_.orientation.x);
+  add_interface("orientation.y", state_message_.orientation.y);
+  add_interface("orientation.z", state_message_.orientation.z);
+  add_interface("orientation.w", state_message_.orientation.w);
+  add_interface("angular_velocity.x", state_message_.angular_velocity.x);
+  add_interface("angular_velocity.y", state_message_.angular_velocity.y);
+  add_interface("angular_velocity.z", state_message_.angular_velocity.z);
+  add_interface("linear_acceleration.x", state_message_.linear_acceleration.x);
+  add_interface("linear_acceleration.y", state_message_.linear_acceleration.y);
+  add_interface("linear_acceleration.z", state_message_.linear_acceleration.z);
+
+  return exported_state_interfaces;
+}
+
+>>>>>>> f4e1981 (Handle ignored [[nodiscard]] set_value() results (#2811))
 }  // namespace imu_sensor_broadcaster
 
 #include "pluginlib/class_list_macros.hpp"
