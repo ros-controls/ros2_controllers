@@ -323,12 +323,6 @@ controller_interface::return_type JointTrajectoryController::update(
       traj_time_, interpolation_method_, state_desired_, start_segment_itr, end_segment_itr);
     state_desired_.time_from_start = traj_time_ - current_trajectory_->time_from_start();
 
-<<<<<<< HEAD
-=======
-    const auto next_point_index =
-      valid_desired ? std::distance(current_trajectory_->begin(), end_segment_itr) : 0;
-
->>>>>>> e87d984 (Fix JTC goal velocity tolerance with position-only commands (#2849))
     // Sample setpoint for next control cycle
     TrajectoryPointConstIter next_start_segment_itr, next_end_segment_itr;
     const bool valid_point = current_trajectory_->sample(
