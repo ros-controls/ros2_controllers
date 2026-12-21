@@ -173,7 +173,18 @@ protected:
     return action_client_->async_send_goal(goal_msg, opt);
   }
 
+  void UpdateCycles(size_t cycles)
+  {
+    const auto period = rclcpp::Duration::from_seconds(0.01);
+    for (size_t k = 0; k < cycles; ++k)
+    {
+      update_time_ += period;
+      traj_controller_->update(update_time_, period);
+    }
+  }
+
   rclcpp_action::Client<FollowJointTrajectoryMsg>::SharedPtr action_client_;
+  rclcpp::Time update_time_{0, 0, RCL_STEADY_TIME};
   rclcpp_action::ResultCode common_resultcode_ = rclcpp_action::ResultCode::UNKNOWN;
   int common_action_result_code_ = control_msgs::action::FollowJointTrajectory_Result::SUCCESSFUL;
 
