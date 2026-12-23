@@ -297,8 +297,7 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
   ref_timeout_ns_.store(ref_timeout_.nanoseconds());
   ref_subscriber_twist_ = get_node()->create_subscription<ControllerTwistReferenceMsg>(
     "~/reference", subscribers_qos,
-    // UniquePtr hands over a mutable message: non-const SharedPtr callbacks are deprecated
-    [this](ControllerTwistReferenceMsg::UniquePtr msg) { reference_callback(std::move(msg)); });
+    std::bind(&SteeringControllersLibrary::reference_callback, this, std::placeholders::_1));
 
   reset_buffers();
 
@@ -421,22 +420,28 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
 }
 
 void SteeringControllersLibrary::reference_callback(
-  const std::shared_ptr<ControllerTwistReferenceMsg> msg)
+  const std::shared_ptr<const ControllerTwistReferenceMsg> msg)
 {
   // if no timestamp provided use current time for command timestamp
+  rclcpp::Time stamp = msg->header.stamp;
   if (msg->header.stamp.sec == 0 && msg->header.stamp.nanosec == 0u)
   {
     RCLCPP_WARN(
       get_node()->get_logger(),
       "Timestamp in header is missing, using current time as command timestamp.");
-    msg->header.stamp = get_node()->now();
+    stamp = get_node()->now();
   }
-  const auto age_of_last_command = get_node()->now() - msg->header.stamp;
+  const auto age_of_last_command = get_node()->now() - stamp;
   const auto ref_timeout = rclcpp::Duration::from_nanoseconds(ref_timeout_ns_.load());
 
   if (ref_timeout == rclcpp::Duration::from_seconds(0) || age_of_last_command <= ref_timeout)
   {
-    input_ref_.set(*msg);
+    input_ref_.set(
+      [&msg, &stamp](ControllerTwistReferenceMsg & stored)
+      {
+        stored = *msg;
+        stored.header.stamp = stamp;
+      });
   }
   else
   {
@@ -444,8 +449,7 @@ void SteeringControllersLibrary::reference_callback(
       get_node()->get_logger(),
       "Received message has timestamp %.10f older for %.10f which is more then allowed timeout "
       "(%.4f).",
-      rclcpp::Time(msg->header.stamp).seconds(), age_of_last_command.seconds(),
-      ref_timeout.seconds());
+      stamp.seconds(), age_of_last_command.seconds(), ref_timeout.seconds());
   }
 }
 
