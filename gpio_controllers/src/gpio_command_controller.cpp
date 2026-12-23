@@ -61,30 +61,25 @@ void merge_gpio_commands(
   for (std::size_t new_group_idx = 0; new_group_idx < new_cmd.interface_groups.size();
        ++new_group_idx)
   {
-    if (new_group_idx >= new_cmd.interface_values.size())
-    {
-      continue;
-    }
     const auto & group_name = new_cmd.interface_groups[new_group_idx];
     const auto & new_interface_values = new_cmd.interface_values[new_group_idx];
 
     auto group_it = std::find(
       current_cmd.interface_groups.begin(), current_cmd.interface_groups.end(), group_name);
 
-    if (group_it == current_cmd.interface_groups.end()) {
+    if (group_it == current_cmd.interface_groups.end())
+    {
       current_cmd.interface_groups.push_back(group_name);
       current_cmd.interface_values.push_back(new_interface_values);
-    } else {
+    }
+    else
+    {
       auto group_idx = std::distance(current_cmd.interface_groups.begin(), group_it);
       auto & current_interface_values = current_cmd.interface_values[group_idx];
 
       for (std::size_t new_iface_idx = 0;
            new_iface_idx < new_interface_values.interface_names.size(); ++new_iface_idx)
       {
-        if (new_iface_idx >= new_interface_values.values.size())
-        {
-          continue;
-        }
         const auto & iface_name = new_interface_values.interface_names[new_iface_idx];
         const auto iface_val = new_interface_values.values[new_iface_idx];
 
@@ -92,10 +87,13 @@ void merge_gpio_commands(
           current_interface_values.interface_names.begin(),
           current_interface_values.interface_names.end(), iface_name);
 
-        if (iface_it == current_interface_values.interface_names.end()) {
+        if (iface_it == current_interface_values.interface_names.end())
+        {
           current_interface_values.interface_names.push_back(iface_name);
           current_interface_values.values.push_back(iface_val);
-        } else {
+        }
+        else
+        {
           auto iface_idx =
             std::distance(current_interface_values.interface_names.begin(), iface_it);
           current_interface_values.values[iface_idx] = iface_val;
@@ -124,6 +122,61 @@ catch (const std::exception & e)
   return CallbackReturn::ERROR;
 }
 
+bool GpioCommandController::validate_gpio_commands(const CmdType & new_cmd) const
+{
+  if (new_cmd.interface_groups.size() != new_cmd.interface_values.size())
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *(get_node()->get_clock()), 1000,
+      "Ignoring command message: interface_groups size (%zu) does not match interface_values "
+      "size (%zu).",
+      new_cmd.interface_groups.size(), new_cmd.interface_values.size());
+    return false;
+  }
+
+  for (std::size_t group_idx = 0; group_idx < new_cmd.interface_groups.size(); ++group_idx)
+  {
+    const auto & group_name = new_cmd.interface_groups[group_idx];
+    const auto & iv = new_cmd.interface_values[group_idx];
+
+    if (iv.interface_names.size() != iv.values.size())
+    {
+      RCLCPP_WARN_THROTTLE(
+        get_node()->get_logger(), *(get_node()->get_clock()), 1000,
+        "Ignoring command message: for group '%s', interface_names size (%zu) does not match "
+        "values size (%zu).",
+        group_name.c_str(), iv.interface_names.size(), iv.values.size());
+      return false;
+    }
+
+    if (
+      params_.command_interfaces.gpios_map.find(group_name) ==
+      params_.command_interfaces.gpios_map.cend())
+    {
+      RCLCPP_WARN_THROTTLE(
+        get_node()->get_logger(), *(get_node()->get_clock()), 1000,
+        "Ignoring command message: unknown GPIO command group '%s'.", group_name.c_str());
+      return false;
+    }
+
+    for (const auto & iface_name : iv.interface_names)
+    {
+      const std::string full_name = group_name + '/' + iface_name;
+      if (
+        std::find(command_interface_types_.cbegin(), command_interface_types_.cend(), full_name) ==
+        command_interface_types_.cend())
+      {
+        RCLCPP_WARN_THROTTLE(
+          get_node()->get_logger(), *(get_node()->get_clock()), 1000,
+          "Ignoring command message: unknown command interface '%s'.", full_name.c_str());
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 CallbackReturn GpioCommandController::on_configure(const rclcpp_lifecycle::State &)
 try
 {
@@ -147,11 +200,11 @@ try
       "~/commands", rclcpp::SystemDefaultsQoS(),
       [this](const CmdType::SharedPtr msg)
       {
-        rt_command_.set(
-          [msg](CmdType & current_cmd)
-          {
-            merge_gpio_commands(current_cmd, *msg);
-          });
+        if (!validate_gpio_commands(*msg))
+        {
+          return;
+        }
+        rt_command_.set([msg](CmdType & current_cmd) { merge_gpio_commands(current_cmd, *msg); });
       });
   }
 
