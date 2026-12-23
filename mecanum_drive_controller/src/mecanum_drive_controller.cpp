@@ -130,7 +130,8 @@ controller_interface::CallbackReturn MecanumDriveController::on_configure(
   ref_timeout_ = rclcpp::Duration::from_seconds(params_.reference_timeout);
   ref_subscriber_ = get_node()->create_subscription<ControllerReferenceMsg>(
     "~/reference", subscribers_qos,
-    std::bind(&MecanumDriveController::reference_callback, this, std::placeholders::_1));
+    // UniquePtr hands over a mutable message: non-const SharedPtr callbacks are deprecated
+    [this](ControllerReferenceMsg::UniquePtr msg) { reference_callback(std::move(msg)); });
 
   reset_controller_reference_msg(current_ref_, get_node());
   input_ref_.set(current_ref_);

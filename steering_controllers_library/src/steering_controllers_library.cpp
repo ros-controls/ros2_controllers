@@ -297,7 +297,8 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
   ref_timeout_ns_.store(ref_timeout_.nanoseconds());
   ref_subscriber_twist_ = get_node()->create_subscription<ControllerTwistReferenceMsg>(
     "~/reference", subscribers_qos,
-    std::bind(&SteeringControllersLibrary::reference_callback, this, std::placeholders::_1));
+    // UniquePtr hands over a mutable message: non-const SharedPtr callbacks are deprecated
+    [this](ControllerTwistReferenceMsg::UniquePtr msg) { reference_callback(std::move(msg)); });
 
   reset_buffers();
 

@@ -95,7 +95,7 @@ controller_interface::CallbackReturn OmniWheelDriveController::on_configure(
   // Initialize velocity command subscriber and define its callback function
   velocity_command_subscriber_ = get_node()->create_subscription<TwistStamped>(
     DEFAULT_COMMAND_IN_TOPIC, rclcpp::SystemDefaultsQoS(),
-    [this](const std::shared_ptr<TwistStamped> msg) -> void
+    [this](TwistStamped::UniquePtr msg) -> void
     {
       if (!subscriber_is_active_)
       {

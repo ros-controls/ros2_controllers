@@ -164,7 +164,8 @@ controller_interface::CallbackReturn PidController::on_configure(
   // Reference Subscriber
   ref_subscriber_ = get_node()->create_subscription<ControllerReferenceMsg>(
     "~/reference", subscribers_qos,
-    std::bind(&PidController::reference_callback, this, std::placeholders::_1));
+    // UniquePtr hands over a mutable message: non-const SharedPtr callbacks are deprecated
+    [this](ControllerReferenceMsg::UniquePtr msg) { reference_callback(std::move(msg)); });
 
   reset_controller_reference_msg(current_ref_, reference_and_state_dof_names_);
   input_ref_.set(current_ref_);

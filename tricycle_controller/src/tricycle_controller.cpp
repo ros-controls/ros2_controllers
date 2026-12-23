@@ -316,7 +316,7 @@ CallbackReturn TricycleController::on_configure(const rclcpp_lifecycle::State & 
   // initialize command subscriber
   velocity_command_subscriber_ = get_node()->create_subscription<TwistStamped>(
     DEFAULT_COMMAND_TOPIC, rclcpp::SystemDefaultsQoS(),
-    [this](const std::shared_ptr<TwistStamped> msg) -> void
+    [this](TwistStamped::UniquePtr msg) -> void
     {
       if (!subscriber_is_active_)
       {
@@ -331,7 +331,7 @@ CallbackReturn TricycleController::on_configure(const rclcpp_lifecycle::State & 
           "time, this message will only be shown once");
         msg->header.stamp = get_node()->get_clock()->now();
       }
-      received_velocity_msg_ptr_.set([msg](std::shared_ptr<TwistStamped> & stored_value)
+      received_velocity_msg_ptr_.set([&msg](std::shared_ptr<TwistStamped> & stored_value)
                                      { stored_value = std::move(msg); });
     });
 
