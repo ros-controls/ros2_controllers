@@ -111,6 +111,9 @@ mecanum_drive_controller:
       default_value: 0.0,
       description: "Wheels geometric param used in mecanum wheels' IK. lx and ly represent the distance from the robot's center to the wheels projected on the x and y axis with origin at robots center respectively, sum_of_robot_center_projection_on_X_Y_axis = lx+ly",
       read_only: true,
+      validation: {
+        gt<>: [0.0]
+      }
     }
 
   tf_frame_prefix_enable: {
