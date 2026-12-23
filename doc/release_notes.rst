@@ -97,3 +97,7 @@ tricycle_steering_controller
 position_controllers, velocity_controllers, effort_controllers
 **************************************************************
 * ``JointGroupPositionController``, ``JointGroupVelocityController``, and ``JointGroupEffortController`` are removed. (`#1913 <https://github.com/ros-controls/ros2_controllers/pull/1913>`_, `#2016 <https://github.com/ros-controls/ros2_controllers/pull/2016>`_)
+
+gpio_controllers
+****************
+* ``gpio_command_controller`` now merges partial command messages per group and interface (rejecting messages with unknown interfaces or array size mismatches) and holds the last value until deactivation. (`#2707 <https://github.com/ros-controls/ros2_controllers/pull/2707>`_)

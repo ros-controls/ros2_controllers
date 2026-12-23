@@ -606,6 +606,213 @@ TEST_F(
   ASSERT_EQ(gpio_2_ana_cmd->get_optional().value(), 30.0);
 }
 
+TEST_F(
+  GpioCommandControllerTestSuite,
+  WhenPartialCommandsForDifferentGpiosReceivedViaTopicThenBothShouldBeApplied)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  move_to_activate_state(controller_->init(create_ctrl_params(node_options)));
+
+  auto command_pub = node->create_publisher<CmdType>(
+    std::string(controller_->get_node()->get_name()) + "/commands", rclcpp::SystemDefaultsQoS());
+
+  const auto command1 = createGpioCommand({"gpio1"}, {createInterfaceValue({"dig.1"}, {0.0})});
+  const auto command2 = createGpioCommand({"gpio2"}, {createInterfaceValue({"ana.1"}, {30.0})});
+
+  while (command_pub->get_subscription_count() == 0)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  command_pub->publish(command1);
+  wait_one_miliseconds_for_timeout();
+  command_pub->publish(command2);
+  wait_one_miliseconds_for_timeout();
+  update_controller_loop();
+
+  ASSERT_EQ(gpio_1_1_dig_cmd->get_optional().value(), 0.0);
+  ASSERT_EQ(gpio_1_2_dig_cmd->get_optional().value(), gpio_commands.at(1));
+  ASSERT_EQ(gpio_2_ana_cmd->get_optional().value(), 30.0);
+}
+
+TEST_F(
+  GpioCommandControllerTestSuite,
+  WhenPartialCommandsForSameGpioDifferentInterfacesReceivedViaTopicThenBothShouldBeApplied)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  move_to_activate_state(controller_->init(create_ctrl_params(node_options)));
+
+  auto command_pub = node->create_publisher<CmdType>(
+    std::string(controller_->get_node()->get_name()) + "/commands", rclcpp::SystemDefaultsQoS());
+
+  const auto command1 = createGpioCommand({"gpio1"}, {createInterfaceValue({"dig.1"}, {0.0})});
+  const auto command2 = createGpioCommand({"gpio1"}, {createInterfaceValue({"dig.2"}, {1.0})});
+
+  while (command_pub->get_subscription_count() == 0)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  command_pub->publish(command1);
+  wait_one_miliseconds_for_timeout();
+  command_pub->publish(command2);
+  wait_one_miliseconds_for_timeout();
+  update_controller_loop();
+
+  ASSERT_EQ(gpio_1_1_dig_cmd->get_optional().value(), 0.0);
+  ASSERT_EQ(gpio_1_2_dig_cmd->get_optional().value(), 1.0);
+  ASSERT_EQ(gpio_2_ana_cmd->get_optional().value(), gpio_commands.at(2));
+}
+
+TEST_F(
+  GpioCommandControllerTestSuite,
+  WhenSuccessiveCommandsForSameInterfaceReceivedViaTopicThenLatestShouldBeApplied)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  move_to_activate_state(controller_->init(create_ctrl_params(node_options)));
+
+  auto command_pub = node->create_publisher<CmdType>(
+    std::string(controller_->get_node()->get_name()) + "/commands", rclcpp::SystemDefaultsQoS());
+
+  const auto command1 = createGpioCommand({"gpio1"}, {createInterfaceValue({"dig.1"}, {0.0})});
+  const auto command2 = createGpioCommand({"gpio1"}, {createInterfaceValue({"dig.1"}, {1.0})});
+
+  while (command_pub->get_subscription_count() == 0)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  command_pub->publish(command1);
+  wait_one_miliseconds_for_timeout();
+  command_pub->publish(command2);
+  wait_one_miliseconds_for_timeout();
+  update_controller_loop();
+
+  ASSERT_EQ(gpio_1_1_dig_cmd->get_optional().value(), 1.0);
+  ASSERT_EQ(gpio_1_2_dig_cmd->get_optional().value(), gpio_commands.at(1));
+  ASSERT_EQ(gpio_2_ana_cmd->get_optional().value(), gpio_commands.at(2));
+}
+
+TEST_F(
+  GpioCommandControllerTestSuite,
+  WhenInvalidGroupOrInterfaceReceivedViaTopicThenRejectedAndValidStatePreserved)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  move_to_activate_state(controller_->init(create_ctrl_params(node_options)));
+
+  auto command_pub = node->create_publisher<CmdType>(
+    std::string(controller_->get_node()->get_name()) + "/commands", rclcpp::SystemDefaultsQoS());
+
+  while (command_pub->get_subscription_count() == 0)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  const auto valid_cmd = createGpioCommand({"gpio1"}, {createInterfaceValue({"dig.1"}, {0.0})});
+  command_pub->publish(valid_cmd);
+  wait_one_miliseconds_for_timeout();
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  const auto unknown_group_cmd =
+    createGpioCommand({"gpio3"}, {createInterfaceValue({"ana.1"}, {99.0})});
+  command_pub->publish(unknown_group_cmd);
+  wait_one_miliseconds_for_timeout();
+
+  const auto unknown_iface_cmd =
+    createGpioCommand({"gpio1"}, {createInterfaceValue({"dig.1", "dig.99"}, {5.0, 99.0})});
+  command_pub->publish(unknown_iface_cmd);
+  wait_one_miliseconds_for_timeout();
+
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  ASSERT_EQ(gpio_1_1_dig_cmd->get_optional().value(), 0.0);
+  ASSERT_EQ(gpio_1_2_dig_cmd->get_optional().value(), gpio_commands.at(1));
+  ASSERT_EQ(gpio_2_ana_cmd->get_optional().value(), gpio_commands.at(2));
+}
+
+TEST_F(
+  GpioCommandControllerTestSuite,
+  WhenMismatchedInterfaceAndValuesReceivedViaTopicThenRejectedForBothNewAndExistingGroups)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  move_to_activate_state(controller_->init(create_ctrl_params(node_options)));
+
+  auto command_pub = node->create_publisher<CmdType>(
+    std::string(controller_->get_node()->get_name()) + "/commands", rclcpp::SystemDefaultsQoS());
+
+  while (command_pub->get_subscription_count() == 0)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  // Size mismatch for a new group (not yet in merged command box) must be rejected cleanly
+  const auto new_group_mismatch =
+    createGpioCommand({"gpio2"}, {createInterfaceValue({"ana.1"}, {})});
+  command_pub->publish(new_group_mismatch);
+  wait_one_miliseconds_for_timeout();
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(gpio_2_ana_cmd->get_optional().value(), gpio_commands.at(2));
+
+  // Establish a valid entry for gpio1
+  const auto valid_cmd = createGpioCommand({"gpio1"}, {createInterfaceValue({"dig.1"}, {0.0})});
+  command_pub->publish(valid_cmd);
+  wait_one_miliseconds_for_timeout();
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(gpio_1_1_dig_cmd->get_optional().value(), 0.0);
+
+  // Size mismatch for an existing group must also be rejected cleanly without overwriting
+  const auto existing_group_mismatch =
+    createGpioCommand({"gpio1"}, {createInterfaceValue({"dig.1", "dig.2"}, {1.0})});
+  command_pub->publish(existing_group_mismatch);
+  wait_one_miliseconds_for_timeout();
+
+  // Top-level groups/values size mismatch must also be rejected cleanly
+  const auto group_size_mismatch =
+    createGpioCommand({"gpio1", "gpio2"}, {createInterfaceValue({"dig.1"}, {1.0})});
+  command_pub->publish(group_size_mismatch);
+  wait_one_miliseconds_for_timeout();
+
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(gpio_1_1_dig_cmd->get_optional().value(), 0.0);
+  ASSERT_EQ(gpio_1_2_dig_cmd->get_optional().value(), gpio_commands.at(1));
+  ASSERT_EQ(gpio_2_ana_cmd->get_optional().value(), gpio_commands.at(2));
+}
+
 TEST_F(GpioCommandControllerTestSuite, ControllerShouldPublishGpioStatesWithCurrentValues)
 {
   const auto node_options = create_node_options_with_overriden_parameters(
