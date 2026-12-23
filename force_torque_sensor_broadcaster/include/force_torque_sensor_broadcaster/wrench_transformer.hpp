@@ -46,7 +46,7 @@ public:
   ~WrenchTransformer() = default;
 
 private:
-  void wrench_callback(const geometry_msgs::msg::WrenchStamped::SharedPtr msg);
+  void wrench_callback(const geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg);
   bool transform_wrench(
     const geometry_msgs::msg::WrenchStamped & input_wrench, const std::string & target_frame,
     geometry_msgs::msg::WrenchStamped & output_wrench);

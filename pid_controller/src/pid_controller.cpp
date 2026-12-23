@@ -173,7 +173,7 @@ controller_interface::CallbackReturn PidController::on_configure(
   if (params_.use_external_measured_states)
   {
     auto measured_state_callback =
-      [&](const std::shared_ptr<ControllerMeasuredStateMsg> state_msg) -> void
+      [&](const std::shared_ptr<const ControllerMeasuredStateMsg> state_msg) -> void
     {
       if (state_msg->dof_names.size() != reference_and_state_dof_names_.size())
       {
