@@ -17,6 +17,7 @@
 
 #include "pid_controller/pid_controller.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <memory>
 #include <string>
@@ -272,13 +273,19 @@ void PidController::reference_callback(const std::shared_ptr<const ControllerRef
       "Assuming that value have order as defined state DoFs");
   }
 
-  // copy straight into the box: the values are stored in the received order under the configured
-  // DoF names, and values_dot of a named reference is padded with NaN to the number of DoFs
+  // the values are stored in the received order under the configured DoF names, and values_dot of
+  // a named reference is truncated or padded with NaN to the number of DoFs. Only the fields that
+  // are kept are copied, as this runs under the lock the update loop tries to take.
+  const auto values_dot_end =
+    has_dof_names
+      ? msg->values_dot.begin() + static_cast<std::ptrdiff_t>(std::min(n, msg->values_dot.size()))
+      : msg->values_dot.end();
   input_ref_.set(
     [&](ControllerReferenceMsg & stored)
     {
-      stored = *msg;
       stored.dof_names = reference_and_state_dof_names_;
+      stored.values = msg->values;
+      stored.values_dot.assign(msg->values_dot.begin(), values_dot_end);
       if (has_dof_names)
       {
         stored.values_dot.resize(n, std::numeric_limits<double>::quiet_NaN());

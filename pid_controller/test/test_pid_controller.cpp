@@ -469,6 +469,17 @@ TEST_F(PidControllerTest, reference_callback_stores_valid_references)
     std::all_of(
       stored.values_dot.begin(), stored.values_dot.end(), [](double v) { return std::isnan(v); }));
 
+  // named reference with too many derivatives: values_dot is truncated to the number of DoFs
+  auto oversized = std::make_shared<ControllerCommandMsg>();
+  oversized->dof_names = dof_names_;
+  oversized->values.assign(n, 4.5);
+  oversized->values_dot.assign(n + 2, 0.25);
+  controller_->reference_callback(oversized);
+  stored = get_stored();
+  EXPECT_EQ(stored.dof_names, dof_names_);
+  EXPECT_EQ(stored.values, oversized->values);
+  EXPECT_EQ(stored.values_dot, std::vector<double>(n, 0.25));
+
   // reference without names: the configured names are filled in
   auto unnamed = std::make_shared<ControllerCommandMsg>();
   unnamed->values.assign(n, 2.5);
