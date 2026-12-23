@@ -96,6 +96,21 @@ TEST_F(ForwardCommandControllerTest, ConfigureParamsSuccess)
   ASSERT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::NONE);
 }
 
+TEST_F(ForwardCommandControllerTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpController(
+    {rclcpp::Parameter("joints", std::vector<std::string>{"joint1", "joint2"}),
+     rclcpp::Parameter("interface_name", "position")});
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  ASSERT_THAT(cmd_if_names, SizeIs(2lu));
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+}
+
 TEST_F(ForwardCommandControllerTest, ActivateSuccess)
 {
   SetUpController(
