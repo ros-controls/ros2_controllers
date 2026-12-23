@@ -482,7 +482,7 @@ public:
     qos.keep_last(1);
     state_subscriber_ = traj_lifecycle_node->create_subscription<JointTrajectoryControllerState>(
       controller_name_ + "/controller_state", qos,
-      [&](std::shared_ptr<JointTrajectoryControllerState> msg)
+      [&](std::shared_ptr<const JointTrajectoryControllerState> msg)
       {
         std::lock_guard<std::mutex> guard(state_mutex_);
         state_msg_ = msg;
@@ -711,7 +711,7 @@ public:
     return end_time;
   }
 
-  std::shared_ptr<control_msgs::msg::JointTrajectoryControllerState> getState() const
+  std::shared_ptr<const control_msgs::msg::JointTrajectoryControllerState> getState() const
   {
     std::lock_guard<std::mutex> guard(state_mutex_);
     return state_msg_;
@@ -878,7 +878,7 @@ public:
   rclcpp::Subscription<control_msgs::msg::JointTrajectoryControllerState>::SharedPtr
     state_subscriber_;
   mutable std::mutex state_mutex_;
-  std::shared_ptr<control_msgs::msg::JointTrajectoryControllerState> state_msg_;
+  std::shared_ptr<const control_msgs::msg::JointTrajectoryControllerState> state_msg_;
 
   std::vector<double> joint_pos_;
   std::vector<double> joint_vel_;
