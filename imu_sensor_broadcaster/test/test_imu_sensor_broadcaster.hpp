@@ -45,6 +45,7 @@ class FriendIMUSensorBroadcaster : public imu_sensor_broadcaster::IMUSensorBroad
   FRIEND_TEST(IMUSensorBroadcasterTest, UpdateTest);
   FRIEND_TEST(IMUSensorBroadcasterTest, SensorStatePublishTest);
   FRIEND_TEST(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset);
+  FRIEND_TEST(IMUSensorBroadcasterTest, StaticCovariancesStayConstantWithRotationOffset);
 };
 
 class IMUSensorBroadcasterTest : public ::testing::Test
