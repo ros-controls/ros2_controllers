@@ -36,6 +36,8 @@ def generate_test_description():
                 executable="rqt_joint_trajectory_controller",
                 package="rqt_joint_trajectory_controller",
                 name=node_name,
+                # prints qt_gui's debug messages, test_node_start waits for the plugin load one
+                arguments=["--verbose"],
                 additional_env={"QT_QPA_PLATFORM": "offscreen"},
             ),
             launch_testing.actions.ReadyToTest(),
@@ -60,6 +62,14 @@ class TestFixture(unittest.TestCase):
         while node_name not in self.node.get_node_names() and time.time() - start < timeout:
             time.sleep(0.1)
         assert node_name in self.node.get_node_names()
+
+        # rqt_gui_py creates the node before loading the plugin, and SIGINT during plugin load
+        # breaks qt_gui's shutdown. qt_gui logs this (with --verbose) right before it connects
+        # the plugin's close_signal, i.e., once loading has finished.
+        proc_output.assertWaitFor(
+            "_load_plugin(rqt_joint_trajectory_controller/JointTrajectoryController#0) successful",
+            timeout=timeout,
+        )
 
 
 @launch_testing.post_shutdown_test()
@@ -86,3 +96,13 @@ class TestShutdown(unittest.TestCase):
         """
         combined_output = "".join(output.text.decode() for output in proc_output)
         self.assertNotIn("Publisher already registered for node name", combined_output)
+
+    def test_plugin_loaded_before_shutdown(self, proc_output):
+        """
+        The plugin must be fully loaded before the test sends SIGINT.
+
+        SIGINT during plugin load makes qt_gui's shutdown fail, which on humble leaves the
+        process hanging until launch escalates to SIGKILL.
+        """
+        combined_output = "".join(output.text.decode() for output in proc_output)
+        self.assertNotIn("failed between 'close_signal' and 'unload_plugin'", combined_output)
