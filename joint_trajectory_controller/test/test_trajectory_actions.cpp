@@ -15,10 +15,13 @@
 #ifndef _MSC_VER
 #include <cxxabi.h>
 #endif
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -171,7 +174,45 @@ protected:
     return action_client_->async_send_goal(goal_msg, opt);
   }
 
+  void UpdateCycles(size_t cycles)
+  {
+    const auto period = rclcpp::Duration::from_seconds(0.01);
+    for (size_t k = 0; k < cycles; ++k)
+    {
+      update_time_ += period;
+      traj_controller_->update(update_time_, period);
+    }
+  }
+
+  // update() runs on the test thread here, so the cancel lands between two known cycles
+  GoalHandle::SharedPtr SendGoalAndStartMoving()
+  {
+    std::vector<JointTrajectoryPoint> points(2);
+    for (size_t k = 0; k < points.size(); ++k)
+    {
+      const double offset = 0.5 * static_cast<double>(k + 1);
+      points[k].time_from_start = rclcpp::Duration::from_seconds(offset);
+      for (const double initial : INITIAL_POS_JOINTS)
+      {
+        points[k].positions.push_back(initial + offset);
+      }
+    }
+    const auto goal_handle = sendActionGoal(points, 1.0, goal_options_).get();
+    if (update_time_.nanoseconds() == 0)
+    {
+      update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
+    }
+    for (size_t k = 0; k < 100 && !traj_controller_->has_nontrivial_traj(); ++k)
+    {
+      UpdateCycles(1);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    UpdateCycles(10);
+    return goal_handle;
+  }
+
   rclcpp_action::Client<FollowJointTrajectoryMsg>::SharedPtr action_client_;
+  rclcpp::Time update_time_{0, 0, RCL_STEADY_TIME};
   rclcpp_action::ResultCode common_resultcode_ = rclcpp_action::ResultCode::UNKNOWN;
   int common_action_result_code_ = control_msgs::action::FollowJointTrajectory_Result::SUCCESSFUL;
 
@@ -212,7 +253,7 @@ public:
     const double time_in_seconds = time.seconds();
     return static_cast<size_t>(std::distance(
       times_vector.begin(),
-      std::lower_bound(times_vector.begin(), times_vector.end(), time_in_seconds)));
+      std::upper_bound(times_vector.begin(), times_vector.end(), time_in_seconds)));
   }
 };
 
@@ -698,6 +739,520 @@ TEST_F(TestTrajectoryActions, test_tolerances_via_actions)
   }
 }
 
+TEST_F(TestTrajectoryActions, stopped_velocity_tolerance_enforced_with_position_only_command)
+{
+  command_interface_types_ = {"position"};
+  state_interface_types_ = {"position", "velocity"};
+  const std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.goal_time", 0.25),
+    rclcpp::Parameter("constraints.stopped_velocity_tolerance", 0.001)};
+
+  SetUpExecutor(params, true);
+  update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
+
+  auto send_stationary_goal = [&](GoalOptions & opts)
+  {
+    std::vector<JointTrajectoryPoint> points(2);
+    points[0].time_from_start = rclcpp::Duration::from_seconds(0.25);
+    points[0].positions = INITIAL_POS_JOINTS;
+    points[0].velocities = {0.0, 0.0, 0.0};
+    points[1].time_from_start = rclcpp::Duration::from_seconds(0.5);
+    points[1].positions = INITIAL_POS_JOINTS;
+    points[1].velocities = {0.0, 0.0, 0.0};
+
+    auto gh = sendActionGoal(points, 0.0, opts).get();
+    EXPECT_TRUE(gh);
+    for (size_t k = 0; k < 100 && !traj_controller_->has_nontrivial_traj(); ++k)
+    {
+      UpdateCycles(1);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_TRUE(traj_controller_->has_nontrivial_traj());
+    return gh;
+  };
+
+  {
+    SCOPED_TRACE("Control case: zero velocity feedback succeeds");
+    for (auto & vel_if : vel_state_interfaces_)
+    {
+      std::ignore = vel_if->set_value(0.0);
+    }
+    auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    auto result_future = result_promise->get_future();
+    GoalOptions opts;
+    opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+    { result_promise->set_value(r); };
+
+    ASSERT_TRUE(send_stationary_goal(opts));
+    UpdateCycles(55);
+
+    ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+    const auto result = result_future.get();
+    EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, result.code);
+    EXPECT_EQ(
+      control_msgs::action::FollowJointTrajectory_Result::SUCCESSFUL, result.result->error_code);
+  }
+
+  {
+    SCOPED_TRACE("Moving above stopped_velocity_tolerance aborts after goal_time");
+    std::ignore = vel_state_interfaces_[0]->set_value(0.02);
+    auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    auto result_future = result_promise->get_future();
+    struct VelocityErrorCapture
+    {
+      std::mutex mtx;
+      std::vector<double> feedback_vel_error;
+      std::vector<double> state_topic_vel_error;
+    };
+    auto capture = std::make_shared<VelocityErrorCapture>();
+    auto state_sub = node_->create_subscription<control_msgs::msg::JointTrajectoryControllerState>(
+      controller_name_ + "/controller_state", rclcpp::SystemDefaultsQoS(),
+      [capture](const control_msgs::msg::JointTrajectoryControllerState::SharedPtr msg)
+      {
+        std::lock_guard<std::mutex> lock(capture->mtx);
+        capture->state_topic_vel_error = msg->error.velocities;
+      });
+    GoalOptions opts;
+    opts.feedback_callback =
+      [capture](
+        GoalHandle::SharedPtr,
+        const std::shared_ptr<const control_msgs::action::FollowJointTrajectory::Feedback> fb)
+    {
+      std::lock_guard<std::mutex> lock(capture->mtx);
+      capture->feedback_vel_error = fb->error.velocities;
+    };
+    opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+    { result_promise->set_value(r); };
+
+    ASSERT_TRUE(send_stationary_goal(opts));
+    UpdateCycles(55);
+    EXPECT_EQ(std::future_status::timeout, result_future.wait_for(std::chrono::milliseconds(100)));
+
+    UpdateCycles(30);
+    ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+    const auto result = result_future.get();
+    EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, result.code);
+    EXPECT_EQ(
+      control_msgs::action::FollowJointTrajectory_Result::GOAL_TOLERANCE_VIOLATED,
+      result.result->error_code);
+
+    const auto state_error = traj_controller_->get_state_error();
+    ASSERT_EQ(joint_names_.size(), state_error.velocities.size());
+    EXPECT_NEAR(-0.02, state_error.velocities[0], 1e-6);
+
+    std::vector<double> fb_vel_error;
+    std::vector<double> topic_vel_error;
+    for (int i = 0; i < 50; ++i)
+    {
+      {
+        std::lock_guard<std::mutex> lock(capture->mtx);
+        fb_vel_error = capture->feedback_vel_error;
+        topic_vel_error = capture->state_topic_vel_error;
+      }
+      if (
+        !fb_vel_error.empty() && std::abs(fb_vel_error[0] - (-0.02)) < 1e-6 &&
+        !topic_vel_error.empty() && std::abs(topic_vel_error[0] - (-0.02)) < 1e-6)
+      {
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    state_sub.reset();
+    ASSERT_EQ(joint_names_.size(), fb_vel_error.size());
+    EXPECT_NEAR(-0.02, fb_vel_error[0], 1e-6);
+    ASSERT_EQ(joint_names_.size(), topic_vel_error.size());
+    EXPECT_NEAR(-0.02, topic_vel_error[0], 1e-6);
+  }
+
+  {
+    SCOPED_TRACE("Settling within goal_time grace period succeeds");
+    std::ignore = vel_state_interfaces_[0]->set_value(0.02);
+    auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    auto result_future = result_promise->get_future();
+    GoalOptions opts;
+    opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+    { result_promise->set_value(r); };
+
+    ASSERT_TRUE(send_stationary_goal(opts));
+    UpdateCycles(60);
+    EXPECT_EQ(std::future_status::timeout, result_future.wait_for(std::chrono::milliseconds(100)));
+
+    std::ignore = vel_state_interfaces_[0]->set_value(0.0);
+    UpdateCycles(2);
+    ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+    const auto result = result_future.get();
+    EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, result.code);
+    EXPECT_EQ(
+      control_msgs::action::FollowJointTrajectory_Result::SUCCESSFUL, result.result->error_code);
+  }
+
+  {
+    SCOPED_TRACE("Moving positions-only trajectory does not succeed at final-segment speed");
+    std::ignore = vel_state_interfaces_[0]->set_value(1.0);
+    auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    auto result_future = result_promise->get_future();
+    GoalOptions opts;
+    opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+    { result_promise->set_value(r); };
+
+    std::vector<JointTrajectoryPoint> points(2);
+    points[0].time_from_start = rclcpp::Duration::from_seconds(0.25);
+    points[0].positions = {
+      INITIAL_POS_JOINTS[0] + 0.25, INITIAL_POS_JOINTS[1], INITIAL_POS_JOINTS[2]};
+    points[1].time_from_start = rclcpp::Duration::from_seconds(0.5);
+    points[1].positions = {
+      INITIAL_POS_JOINTS[0] + 0.5, INITIAL_POS_JOINTS[1], INITIAL_POS_JOINTS[2]};
+
+    ASSERT_TRUE(sendActionGoal(points, 0.0, opts).get());
+    for (size_t k = 0; k < 100 && !traj_controller_->has_nontrivial_traj(); ++k)
+    {
+      UpdateCycles(1);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_TRUE(traj_controller_->has_nontrivial_traj());
+
+    for (size_t k = 0; k < 85; ++k)
+    {
+      for (size_t i = 0; i < pos_state_interfaces_.size(); ++i)
+      {
+        std::ignore =
+          pos_state_interfaces_[i]->set_value(pos_cmd_interfaces_[i]->get_optional().value());
+      }
+      UpdateCycles(1);
+    }
+
+    ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+    const auto result = result_future.get();
+    EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, result.code);
+    EXPECT_EQ(
+      control_msgs::action::FollowJointTrajectory_Result::GOAL_TOLERANCE_VIOLATED,
+      result.result->error_code);
+
+    const auto state_error = traj_controller_->get_state_error();
+    ASSERT_EQ(joint_names_.size(), state_error.velocities.size());
+    EXPECT_NEAR(-1.0, state_error.velocities[0], 1e-6);
+  }
+}
+
+TEST_F(TestTrajectoryActions, velocity_path_tolerance_enforced_with_position_only_command)
+{
+  command_interface_types_ = {"position"};
+  state_interface_types_ = {"position", "velocity"};
+  const std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.goal_time", 0.25),
+    rclcpp::Parameter("constraints.stopped_velocity_tolerance", 0.0)};
+
+  SetUpExecutor(params, true);
+  update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
+  for (auto & vel_if : vel_state_interfaces_)
+  {
+    std::ignore = vel_if->set_value(0.0);
+  }
+
+  auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+  auto result_future = result_promise->get_future();
+  struct VelocityErrorCapture
+  {
+    std::mutex mtx;
+    std::vector<double> feedback_vel_error;
+    std::vector<double> state_topic_vel_error;
+  };
+  auto capture = std::make_shared<VelocityErrorCapture>();
+  auto state_sub = node_->create_subscription<control_msgs::msg::JointTrajectoryControllerState>(
+    controller_name_ + "/controller_state", rclcpp::SystemDefaultsQoS(),
+    [capture](const control_msgs::msg::JointTrajectoryControllerState::SharedPtr msg)
+    {
+      std::lock_guard<std::mutex> lock(capture->mtx);
+      capture->state_topic_vel_error = msg->error.velocities;
+    });
+
+  GoalOptions opts;
+  opts.feedback_callback =
+    [capture](
+      GoalHandle::SharedPtr,
+      const std::shared_ptr<const control_msgs::action::FollowJointTrajectory::Feedback> fb)
+  {
+    std::lock_guard<std::mutex> lock(capture->mtx);
+    capture->feedback_vel_error = fb->error.velocities;
+  };
+  opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+  { result_promise->set_value(r); };
+
+  std::vector<JointTrajectoryPoint> points(2);
+  points[0].time_from_start = rclcpp::Duration::from_seconds(0.25);
+  points[0].positions = INITIAL_POS_JOINTS;
+  points[0].velocities = {0.0, 0.0, 0.0};
+  points[1].time_from_start = rclcpp::Duration::from_seconds(0.5);
+  points[1].positions = INITIAL_POS_JOINTS;
+  points[1].velocities = {0.0, 0.0, 0.0};
+
+  control_msgs::msg::JointTolerance tol;
+  tol.name = joint_names_[0];
+  tol.velocity = 0.05;
+  const std::vector<control_msgs::msg::JointTolerance> path_tolerance = {tol};
+
+  ASSERT_TRUE(sendActionGoal(points, 0.0, opts, path_tolerance).get());
+  for (size_t k = 0; k < 100 && !traj_controller_->has_nontrivial_traj(); ++k)
+  {
+    UpdateCycles(1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(traj_controller_->has_nontrivial_traj());
+
+  // In-tolerance velocity error is reported in action feedback while moving
+  std::ignore = vel_state_interfaces_[0]->set_value(0.03);
+  UpdateCycles(1);
+  std::vector<double> fb_vel_error;
+  for (int i = 0; i < 50; ++i)
+  {
+    {
+      std::lock_guard<std::mutex> lock(capture->mtx);
+      fb_vel_error = capture->feedback_vel_error;
+    }
+    if (!fb_vel_error.empty() && std::abs(fb_vel_error[0] - (-0.03)) < 1e-6)
+    {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_EQ(joint_names_.size(), fb_vel_error.size());
+  EXPECT_NEAR(-0.03, fb_vel_error[0], 1e-6);
+
+  // Exceed path velocity tolerance while executing the trajectory
+  std::ignore = vel_state_interfaces_[0]->set_value(0.5);
+  UpdateCycles(5);
+  ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+  const auto result = result_future.get();
+  EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, result.code);
+  EXPECT_EQ(
+    control_msgs::action::FollowJointTrajectory_Result::PATH_TOLERANCE_VIOLATED,
+    result.result->error_code);
+
+  const auto state_error = traj_controller_->get_state_error();
+  ASSERT_EQ(joint_names_.size(), state_error.velocities.size());
+  EXPECT_NEAR(-0.5, state_error.velocities[0], 1e-6);
+
+  std::vector<double> topic_vel_error;
+  for (int i = 0; i < 50; ++i)
+  {
+    {
+      std::lock_guard<std::mutex> lock(capture->mtx);
+      topic_vel_error = capture->state_topic_vel_error;
+    }
+    if (!topic_vel_error.empty() && std::abs(topic_vel_error[0] - (-0.5)) < 1e-6)
+    {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  state_sub.reset();
+  ASSERT_EQ(joint_names_.size(), topic_vel_error.size());
+  EXPECT_NEAR(-0.5, topic_vel_error[0], 1e-6);
+}
+
+TEST_F(TestTrajectoryActions, stopped_velocity_tolerance_enforced_without_interpolation)
+{
+  command_interface_types_ = {"position"};
+  state_interface_types_ = {"position", "velocity"};
+  const std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("interpolation_method", "none"),
+    rclcpp::Parameter("constraints.goal_time", 0.25),
+    rclcpp::Parameter("constraints.stopped_velocity_tolerance", 0.001)};
+
+  SetUpExecutor(params, true);
+  update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
+  std::ignore = vel_state_interfaces_[0]->set_value(0.02);
+
+  auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+  auto result_future = result_promise->get_future();
+  GoalOptions opts;
+  opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+  { result_promise->set_value(r); };
+
+  std::vector<JointTrajectoryPoint> points(2);
+  points[0].time_from_start = rclcpp::Duration::from_seconds(0.25);
+  points[0].positions = INITIAL_POS_JOINTS;
+  points[1].time_from_start = rclcpp::Duration::from_seconds(0.5);
+  points[1].positions = INITIAL_POS_JOINTS;
+
+  ASSERT_TRUE(sendActionGoal(points, 0.0, opts).get());
+  for (size_t k = 0; k < 100 && !traj_controller_->has_nontrivial_traj(); ++k)
+  {
+    UpdateCycles(1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(traj_controller_->has_nontrivial_traj());
+
+  UpdateCycles(85);
+  ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+  const auto result = result_future.get();
+  EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, result.code);
+  EXPECT_EQ(
+    control_msgs::action::FollowJointTrajectory_Result::GOAL_TOLERANCE_VIOLATED,
+    result.result->error_code);
+}
+
+TEST_F(TestTrajectoryActions, stopped_velocity_tolerance_ignored_without_velocity_state)
+{
+  command_interface_types_ = {"position"};
+  state_interface_types_ = {"position"};
+  const std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.goal_time", 0.25),
+    rclcpp::Parameter("constraints.stopped_velocity_tolerance", 0.001)};
+
+  SetUpExecutor(params, true);
+  update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
+  std::ignore = vel_state_interfaces_[0]->set_value(0.02);
+
+  auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+  auto result_future = result_promise->get_future();
+  GoalOptions opts;
+  opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+  { result_promise->set_value(r); };
+
+  std::vector<JointTrajectoryPoint> points(2);
+  points[0].time_from_start = rclcpp::Duration::from_seconds(0.25);
+  points[0].positions = INITIAL_POS_JOINTS;
+  points[0].velocities = {0.0, 0.0, 0.0};
+  points[1].time_from_start = rclcpp::Duration::from_seconds(0.5);
+  points[1].positions = INITIAL_POS_JOINTS;
+  points[1].velocities = {0.0, 0.0, 0.0};
+
+  ASSERT_TRUE(sendActionGoal(points, 0.0, opts).get());
+  for (size_t k = 0; k < 100 && !traj_controller_->has_nontrivial_traj(); ++k)
+  {
+    UpdateCycles(1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(traj_controller_->has_nontrivial_traj());
+
+  UpdateCycles(55);
+  ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+  const auto result = result_future.get();
+  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, result.code);
+  EXPECT_EQ(
+    control_msgs::action::FollowJointTrajectory_Result::SUCCESSFUL, result.result->error_code);
+}
+
+TEST_F(TestTrajectoryActions, goal_check_runs_at_trajectory_end_not_lookahead)
+{
+  command_interface_types_ = {"position", "velocity"};
+  state_interface_types_ = {"position", "velocity"};
+  const std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.goal_time", 0.055),
+    rclcpp::Parameter("constraints.stopped_velocity_tolerance", 0.01),
+    rclcpp::Parameter("constraints.joint1.trajectory", 0.1),
+    rclcpp::Parameter("constraints.joint1.goal", 0.1)};
+
+  SetUpExecutor(params, true);
+  update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
+
+  auto send_two_point_goal = [&](GoalOptions & opts)
+  {
+    for (size_t k = 0; k < 10 && !traj_controller_->has_trivial_traj(); ++k)
+    {
+      UpdateCycles(1);
+    }
+    EXPECT_TRUE(traj_controller_->has_trivial_traj());
+
+    std::vector<JointTrajectoryPoint> points(2);
+    points[0].time_from_start = rclcpp::Duration::from_seconds(0.05);
+    points[0].positions = INITIAL_POS_JOINTS;
+    points[0].velocities = {0.0, 0.0, 0.0};
+    points[1].time_from_start = rclcpp::Duration::from_seconds(0.10);
+    points[1].positions = INITIAL_POS_JOINTS;
+    points[1].velocities = {0.0, 0.0, 0.0};
+
+    auto gh = sendActionGoal(points, 0.0, opts).get();
+    EXPECT_TRUE(gh);
+    for (size_t k = 0; k < 100 && !traj_controller_->has_nontrivial_traj(); ++k)
+    {
+      UpdateCycles(1);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_TRUE(traj_controller_->has_nontrivial_traj());
+    return gh;
+  };
+
+  {
+    SCOPED_TRACE("Goal succeeds when traj_time reaches final point, not one cycle early");
+    for (size_t i = 0; i < pos_state_interfaces_.size(); ++i)
+    {
+      std::ignore = pos_state_interfaces_[i]->set_value(INITIAL_POS_JOINTS[i]);
+      std::ignore = vel_state_interfaces_[i]->set_value(0.0);
+    }
+    auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    auto result_future = result_promise->get_future();
+    GoalOptions opts;
+    opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+    { result_promise->set_value(r); };
+
+    ASSERT_TRUE(send_two_point_goal(opts));
+    UpdateCycles(9);
+    EXPECT_EQ(std::future_status::timeout, result_future.wait_for(std::chrono::milliseconds(100)));
+
+    UpdateCycles(1);
+    ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+    const auto result = result_future.get();
+    EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, result.code);
+    EXPECT_EQ(
+      control_msgs::action::FollowJointTrajectory_Result::SUCCESSFUL, result.result->error_code);
+  }
+
+  {
+    SCOPED_TRACE("Path tolerance stays active on the cycle before final point");
+    for (size_t i = 0; i < pos_state_interfaces_.size(); ++i)
+    {
+      std::ignore = pos_state_interfaces_[i]->set_value(INITIAL_POS_JOINTS[i]);
+      std::ignore = vel_state_interfaces_[i]->set_value(0.0);
+    }
+    auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    auto result_future = result_promise->get_future();
+    GoalOptions opts;
+    opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+    { result_promise->set_value(r); };
+
+    ASSERT_TRUE(send_two_point_goal(opts));
+    UpdateCycles(8);
+    EXPECT_EQ(std::future_status::timeout, result_future.wait_for(std::chrono::milliseconds(100)));
+
+    std::ignore = pos_state_interfaces_[0]->set_value(INITIAL_POS_JOINTS[0] + 0.5);
+    UpdateCycles(1);
+    ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+    const auto result = result_future.get();
+    EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, result.code);
+    EXPECT_EQ(
+      control_msgs::action::FollowJointTrajectory_Result::PATH_TOLERANCE_VIOLATED,
+      result.result->error_code);
+  }
+
+  {
+    SCOPED_TRACE("Goal tolerance abort respects goal_time after trajectory end");
+    for (size_t i = 0; i < pos_state_interfaces_.size(); ++i)
+    {
+      std::ignore = pos_state_interfaces_[i]->set_value(INITIAL_POS_JOINTS[i]);
+      std::ignore = vel_state_interfaces_[i]->set_value(i == 0 ? 0.5 : 0.0);
+    }
+    auto result_promise = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    auto result_future = result_promise->get_future();
+    GoalOptions opts;
+    opts.result_callback = [result_promise](const GoalHandle::WrappedResult & r)
+    { result_promise->set_value(r); };
+
+    ASSERT_TRUE(send_two_point_goal(opts));
+    UpdateCycles(15);
+    EXPECT_EQ(std::future_status::timeout, result_future.wait_for(std::chrono::milliseconds(100)));
+
+    UpdateCycles(1);
+    ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(1)));
+    const auto result = result_future.get();
+    EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, result.code);
+    EXPECT_EQ(
+      control_msgs::action::FollowJointTrajectory_Result::GOAL_TOLERANCE_VIOLATED,
+      result.result->error_code);
+  }
+}
+
 TEST_F(TestTrajectoryActions, preempted_goal_receives_aborted_result)
 {
   SetUpExecutor();
@@ -1155,6 +1710,157 @@ TEST_P(TestTrajectoryActionsTestParameterized, test_cancel_decelerate_fallback)
   // We always expect a trivial trajectory because we fell back to set_hold_position
   // i.e., active but trivial trajectory (one point only)
   expectCommandPoint(cancelled_position);
+}
+
+TEST_P(TestTrajectoryActionsTestParameterized, test_cancel_holds_last_command_not_measured_state)
+{
+  if (
+    std::find(command_interface_types_.begin(), command_interface_types_.end(), "position") ==
+    command_interface_types_.end())
+  {
+    GTEST_SKIP() << "no position command interface in this parameterization";
+  }
+
+  SetUpExecutor({}, true);
+  SetUpControllerHardware();
+
+  std::shared_future<typename GoalHandle::SharedPtr> gh_future;
+  {
+    std::vector<JointTrajectoryPoint> points;
+    JointTrajectoryPoint point;
+    point.time_from_start = rclcpp::Duration::from_seconds(1.0);
+    point.positions.resize(joint_names_.size());
+
+    point.positions[0] = 4.0;
+    point.positions[1] = 5.0;
+    point.positions[2] = 6.0;
+    points.push_back(point);
+
+    control_msgs::action::FollowJointTrajectory_Goal goal_msg;
+    goal_msg.goal_time_tolerance = rclcpp::Duration::from_seconds(2.0);
+    goal_msg.trajectory.joint_names = joint_names_;
+    goal_msg.trajectory.points = points;
+
+    gh_future = action_client_->async_send_goal(goal_msg, goal_options_);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    const auto goal_handle = gh_future.get();
+    action_client_->async_cancel_goal(goal_handle);
+  }
+  controller_hw_thread_.join();
+
+  EXPECT_EQ(rclcpp_action::ResultCode::CANCELED, common_resultcode_);
+
+  for (size_t i = 0; i < 3; ++i)
+  {
+    const double commanded = pos_cmd_interfaces_[i]->get_optional().value();
+    // the measured state never moved, so a measured-anchored hold would land exactly here
+    EXPECT_GT(commanded, INITIAL_POS_JOINTS[i] + 0.1)
+      << "joint " << i << " snapped back toward the measured state on cancel";
+  }
+}
+
+TEST_F(TestTrajectoryActions, cancel_without_position_command_holds_measured_position)
+{
+  command_interface_types_ = {"velocity"};
+  SetUpExecutor({}, true, 1.0);
+  const auto goal_handle = SendGoalAndStartMoving();
+  ASSERT_TRUE(traj_controller_->has_nontrivial_traj());
+
+  ASSERT_EQ(
+    std::future_status::ready,
+    action_client_->async_cancel_goal(goal_handle).wait_for(std::chrono::seconds(1)));
+  UpdateCycles(2);
+
+  for (size_t i = 0; i < 3; ++i)
+  {
+    // the measured state never moved, so a hold there leaves no position error for the PID
+    EXPECT_DOUBLE_EQ(0.0, vel_cmd_interfaces_[i]->get_optional().value()) << "joint " << i;
+  }
+}
+
+TEST_F(TestTrajectoryActions, cancel_stop_starts_from_last_emitted_command)
+{
+  SetUpExecutor({}, true);
+  const auto goal_handle = SendGoalAndStartMoving();
+  ASSERT_TRUE(traj_controller_->has_nontrivial_traj());
+
+  ASSERT_EQ(
+    std::future_status::ready,
+    action_client_->async_cancel_goal(goal_handle).wait_for(std::chrono::seconds(1)));
+  const double command_at_cancel = pos_cmd_interfaces_[0]->get_optional().value();
+  {
+    // a contended trajectory buffer delays the stop by a cycle while the goal keeps commanding
+    std::lock_guard lock(traj_controller_->get_new_trajectory_msg_mutex());
+    std::async(std::launch::async, [this] { UpdateCycles(1); }).get();
+  }
+  std::vector<double> last_before_stop(3);
+  for (size_t i = 0; i < 3; ++i)
+  {
+    last_before_stop[i] = pos_cmd_interfaces_[i]->get_optional().value();
+  }
+  ASSERT_GT(last_before_stop[0], command_at_cancel);
+
+  UpdateCycles(1);
+
+  for (size_t i = 0; i < 3; ++i)
+  {
+    EXPECT_DOUBLE_EQ(last_before_stop[i], pos_cmd_interfaces_[i]->get_optional().value())
+      << "joint " << i;
+  }
+}
+
+TEST_F(TestTrajectoryActions, cancel_stop_under_speed_scaling_decelerates_at_configured_rate)
+{
+  const double max_decel = 1.0;
+  SetUpExecutor(
+    {rclcpp::Parameter("constraints.joint1.max_deceleration_on_cancel", max_decel),
+     rclcpp::Parameter("constraints.joint2.max_deceleration_on_cancel", max_decel),
+     rclcpp::Parameter("constraints.joint3.max_deceleration_on_cancel", max_decel),
+     rclcpp::Parameter("constraints.decelerate_on_cancel", true),
+     rclcpp::Parameter("speed_scaling.initial_scaling_factor", 0.5)},
+    true);
+  const auto goal_handle = SendGoalAndStartMoving();
+  ASSERT_TRUE(traj_controller_->has_nontrivial_traj());
+
+  std::vector<double> commands;
+  const auto record = [&]()
+  {
+    UpdateCycles(1);
+    commands.push_back(pos_cmd_interfaces_[0]->get_optional().value());
+  };
+  record();
+  record();
+  ASSERT_EQ(
+    std::future_status::ready,
+    action_client_->async_cancel_goal(goal_handle).wait_for(std::chrono::seconds(1)));
+  for (size_t k = 0; k < 80; ++k)
+  {
+    record();
+  }
+
+  const double dt = 0.01;
+  double max_accel = 0.0;
+  for (size_t k = 1; k + 1 < commands.size(); ++k)
+  {
+    max_accel = std::max(
+      max_accel, std::abs(commands[k + 1] - 2.0 * commands[k] + commands[k - 1]) / (dt * dt));
+  }
+  EXPECT_LE(max_accel, max_decel + 1e-3);
+  EXPECT_DOUBLE_EQ(commands[commands.size() - 2], commands.back()) << "the stop did not complete";
+}
+
+TEST_F(TestTrajectoryActions, goal_accepted_after_cancel_overrides_cancel_stop)
+{
+  SetUpExecutor();
+  const auto cancelled_goal = SendGoalAndStartMoving();
+  ASSERT_EQ(
+    std::future_status::ready,
+    action_client_->async_cancel_goal(cancelled_goal).wait_for(std::chrono::seconds(1)));
+
+  SendGoalAndStartMoving();
+
+  EXPECT_TRUE(traj_controller_->has_nontrivial_traj());
 }
 
 TEST_P(TestTrajectoryActionsTestParameterized, test_allow_nonzero_velocity_at_trajectory_end_true)
