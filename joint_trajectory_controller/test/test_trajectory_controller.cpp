@@ -1980,6 +1980,26 @@ TEST_P(
   EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
 }
 
+TEST_P(TrajectoryControllerTestParameterized, reject_oversized_last_point_velocities)
+{
+  rclcpp::Parameter nonzero_vel_parameters("allow_nonzero_velocity_at_trajectory_end", false);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  SetUpAndActivateTrajectoryController(executor, {nonzero_vel_parameters});
+
+  trajectory_msgs::msg::JointTrajectory traj_msg;
+  traj_msg.joint_names = joint_names_;
+  traj_msg.header.stamp = rclcpp::Time(0);
+  traj_msg.points.resize(1);
+  traj_msg.points[0].time_from_start = rclcpp::Duration::from_seconds(0.25);
+  traj_msg.points[0].positions = {1.0, 1.0, 1.0};
+  traj_msg.points[0].velocities = {0.0, 0.0, 0.0, 1.0};
+
+  EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+
+  traj_msg.points[0].velocities = {0.0, 0.0, 0.0, 0.0};
+  EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+}
+
 /**
  * @brief missing_positions_message_accepted Test mismatched joint and reference vector sizes
  *
