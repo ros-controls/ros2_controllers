@@ -108,6 +108,13 @@ TEST_F(SteeringControllersLibraryTest, configure_succeeds_tf_prefix_no_namespace
   // frame_prefix is not blank so should be prepended to the frame id's
   ASSERT_EQ(test_odom_frame_id, frame_prefix + "/" + odom_id);
   ASSERT_EQ(test_base_frame_id, frame_prefix + "/" + base_link_id);
+
+  // the tf and controller state messages have to use the same frame id's
+  ASSERT_EQ(controller_->tf_odom_state_msg_.transforms.size(), 1u);
+  const auto & odometry_transform = controller_->tf_odom_state_msg_.transforms[0];
+  EXPECT_EQ(odometry_transform.header.frame_id, test_odom_frame_id);
+  EXPECT_EQ(odometry_transform.child_frame_id, test_base_frame_id);
+  EXPECT_EQ(controller_->controller_state_msg_.header.frame_id, test_odom_frame_id);
 }
 TEST_F(SteeringControllersLibraryTest, configure_succeeds_tf_blank_prefix_no_namespace)
 {
@@ -131,6 +138,13 @@ TEST_F(SteeringControllersLibraryTest, configure_succeeds_tf_blank_prefix_no_nam
   // frame_prefix is blank so nothing added to the frame id's
   ASSERT_EQ(test_odom_frame_id, odom_id);
   ASSERT_EQ(test_base_frame_id, base_link_id);
+
+  // the tf and controller state messages have to use the same frame id's
+  ASSERT_EQ(controller_->tf_odom_state_msg_.transforms.size(), 1u);
+  const auto & odometry_transform = controller_->tf_odom_state_msg_.transforms[0];
+  EXPECT_EQ(odometry_transform.header.frame_id, test_odom_frame_id);
+  EXPECT_EQ(odometry_transform.child_frame_id, test_base_frame_id);
+  EXPECT_EQ(controller_->controller_state_msg_.header.frame_id, test_odom_frame_id);
 }
 TEST_F(SteeringControllersLibraryTest, configure_succeeds_tf_prefix_set_namespace)
 {
@@ -160,6 +174,13 @@ TEST_F(SteeringControllersLibraryTest, configure_succeeds_tf_prefix_set_namespac
   // frame_prefix is not blank so should be prepended to the frame id's instead of the namespace
   ASSERT_EQ(test_odom_frame_id, frame_prefix + "/" + odom_id);
   ASSERT_EQ(test_base_frame_id, frame_prefix + "/" + base_link_id);
+
+  // the tf and controller state messages have to use the same frame id's
+  ASSERT_EQ(controller_->tf_odom_state_msg_.transforms.size(), 1u);
+  const auto & odometry_transform = controller_->tf_odom_state_msg_.transforms[0];
+  EXPECT_EQ(odometry_transform.header.frame_id, test_odom_frame_id);
+  EXPECT_EQ(odometry_transform.child_frame_id, test_base_frame_id);
+  EXPECT_EQ(controller_->controller_state_msg_.header.frame_id, test_odom_frame_id);
 }
 TEST_F(SteeringControllersLibraryTest, configure_succeeds_tf_tilde_prefix_set_namespace)
 {
@@ -189,6 +210,13 @@ TEST_F(SteeringControllersLibraryTest, configure_succeeds_tf_tilde_prefix_set_na
   // frame_prefix has tilde (~) character so node namespace should be prepended to the frame id's
   ASSERT_EQ(test_odom_frame_id, ns_prefix + odom_id);
   ASSERT_EQ(test_base_frame_id, ns_prefix + base_link_id);
+
+  // the tf and controller state messages have to use the same frame id's
+  ASSERT_EQ(controller_->tf_odom_state_msg_.transforms.size(), 1u);
+  const auto & odometry_transform = controller_->tf_odom_state_msg_.transforms[0];
+  EXPECT_EQ(odometry_transform.header.frame_id, test_odom_frame_id);
+  EXPECT_EQ(odometry_transform.child_frame_id, test_base_frame_id);
+  EXPECT_EQ(controller_->controller_state_msg_.header.frame_id, test_odom_frame_id);
 }
 
 // Tests controller update_reference_from_subscribers and
