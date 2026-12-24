@@ -1993,6 +1993,21 @@ TEST_P(TestTrajectoryActionsTestParameterized, test_allow_nonzero_velocity_at_tr
   EXPECT_TRUE(gh_future.get());
 }
 
+// A NaN never violates a tolerance, so an accepted goal would be reported as reached
+TEST_F(TestTrajectoryActions, goal_with_nan_position_is_rejected)
+{
+  SetUpExecutor();
+  SetUpControllerHardware();
+
+  std::vector<JointTrajectoryPoint> points(1);
+  points[0].time_from_start = rclcpp::Duration::from_seconds(0.1);
+  points[0].positions = {1.0, std::numeric_limits<double>::quiet_NaN(), 1.0};
+  const auto gh_future = sendActionGoal(points, 1.0, goal_options_);
+  controller_hw_thread_.join();
+
+  EXPECT_FALSE(gh_future.get());
+}
+
 TEST_P(TestTrajectoryActionsTestParameterized, deactivate_controller_aborts_action)
 {
   // deactivate velocity tolerance
