@@ -3839,3 +3839,43 @@ TEST_F(TrajectoryControllerTest, concurrent_sort_to_local_joint_order)
   thread_b.join();
   EXPECT_FALSE(failed.load());
 }
+
+// update() applies dynamic parameter changes while executor callbacks validate trajectories
+TEST_F(TrajectoryControllerTest, concurrent_parameter_update_and_trajectory_callback)
+{
+  rclcpp::executors::SingleThreadedExecutor executor;
+  SetUpAndActivateTrajectoryController(executor);
+
+  auto msg = std::make_shared<trajectory_msgs::msg::JointTrajectory>();
+  msg->joint_names = joint_names_;
+  msg->points.resize(1);
+  msg->points[0].time_from_start = rclcpp::Duration::from_seconds(0.5);
+  msg->points[0].positions = {1.0, 2.0, 3.0};
+
+  std::atomic<bool> done{false};
+  std::thread callbacks(
+    [&]()
+    {
+      while (!done.load())
+      {
+        traj_controller_->topic_callback(
+          std::make_shared<trajectory_msgs::msg::JointTrajectory>(*msg));
+      }
+    });
+
+  auto node = traj_controller_->get_node();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  rclcpp::Time time(0, 0, RCL_STEADY_TIME);
+  for (int i = 0; i < 200; ++i)
+  {
+    node->set_parameter(rclcpp::Parameter("allow_nonzero_velocity_at_trajectory_end", i % 2 == 0));
+    node->set_parameter(rclcpp::Parameter("allow_partial_joints_goal", i % 2 == 0));
+    for (int k = 0; k < 5; ++k)
+    {
+      time += period;
+      EXPECT_EQ(traj_controller_->update(time, period), controller_interface::return_type::OK);
+    }
+  }
+  done.store(true);
+  callbacks.join();
+}

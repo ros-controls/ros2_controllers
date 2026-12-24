@@ -263,14 +263,18 @@ controller_interface::return_type JointTrajectoryController::update(
   }
 
   // update dynamic parameters
-  if (param_listener_->try_update_params(params_))
   {
-    default_tolerances_ = get_segment_tolerances(logger, params_);
-    // update the PID gains
-    // variable use_closed_loop_pid_adapter_ is updated in on_configure only
-    if (use_closed_loop_pid_adapter_)
+    std::unique_lock<std::mutex> params_lock(params_mutex_, std::try_to_lock);
+    if (params_lock.owns_lock() && param_listener_->try_update_params(params_))
     {
-      update_pids();
+      default_tolerances_ = get_segment_tolerances(logger, params_);
+      params_lock.unlock();
+      // update the PID gains
+      // variable use_closed_loop_pid_adapter_ is updated in on_configure only
+      if (use_closed_loop_pid_adapter_)
+      {
+        update_pids();
+      }
     }
   }
 
@@ -763,7 +767,10 @@ void JointTrajectoryController::query_state_service(
     return;
   }
 
-  response->name = params_.joints;
+  {
+    std::lock_guard<std::mutex> params_lock(params_mutex_);
+    response->name = params_.joints;
+  }
   trajectory_msgs::msg::JointTrajectoryPoint state_requested = state_current_;
   if (has_active_trajectory())
   {
@@ -805,7 +812,10 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
   param_listener_->refresh_dynamic_parameters();
 
   // get parameters from the listener in case they were updated
-  params_ = param_listener_->get_params();
+  {
+    std::lock_guard<std::mutex> params_lock(params_mutex_);
+    params_ = param_listener_->get_params();
+  }
 
   // get degrees of freedom
   dof_ = params_.joints.size();
@@ -980,7 +990,10 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
     get_interface_list(params_.state_interfaces).c_str());
 
   // parse remaining parameters
-  default_tolerances_ = get_segment_tolerances(logger, params_);
+  {
+    std::lock_guard<std::mutex> params_lock(params_mutex_);
+    default_tolerances_ = get_segment_tolerances(logger, params_);
+  }
   rt_goal_tolerances_.set(default_tolerances_);
   active_tol_ = default_tolerances_;
   const std::string interpolation_string =
@@ -1134,10 +1147,12 @@ controller_interface::CallbackReturn JointTrajectoryController::on_activate(
   param_listener_->refresh_dynamic_parameters();
 
   // get parameters from the listener in case they were updated
-  params_ = param_listener_->get_params();
-
-  // parse remaining parameters
-  default_tolerances_ = get_segment_tolerances(logger, params_);
+  {
+    std::lock_guard<std::mutex> params_lock(params_mutex_);
+    params_ = param_listener_->get_params();
+    // parse remaining parameters
+    default_tolerances_ = get_segment_tolerances(logger, params_);
+  }
 
   // Set scaling interfaces
   if (!params_.speed_scaling.state_interface.empty())
@@ -1527,11 +1542,13 @@ void JointTrajectoryController::synthesize_timing(
 void JointTrajectoryController::topic_callback(
   const std::shared_ptr<trajectory_msgs::msg::JointTrajectory> msg)
 {
-  preprocess_incoming_trajectory(*msg);
-
-  if (!validate_trajectory_msg(*msg))
   {
-    return;
+    std::lock_guard<std::mutex> params_lock(params_mutex_);
+    preprocess_incoming_trajectory(*msg);
+    if (!validate_trajectory_msg(*msg))
+    {
+      return;
+    }
   }
   // http://wiki.ros.org/joint_trajectory_controller/UnderstandingTrajectoryReplacement
   // always replace old msg with new one for now
@@ -1555,12 +1572,17 @@ rclcpp_action::GoalResponse JointTrajectoryController::goal_received_callback(
     return rclcpp_action::GoalResponse::REJECT;
   }
 
-  if (!validate_trajectory_msg(goal->trajectory))
+  bool upsampling_enabled = false;
   {
-    return rclcpp_action::GoalResponse::REJECT;
+    std::lock_guard<std::mutex> params_lock(params_mutex_);
+    if (!validate_trajectory_msg(goal->trajectory))
+    {
+      return rclcpp_action::GoalResponse::REJECT;
+    }
+    upsampling_enabled = params_.positions_upsampling.enable;
   }
 
-  if (params_.positions_upsampling.enable && is_positions_only(goal->trajectory))
+  if (upsampling_enabled && is_positions_only(goal->trajectory))
   {
     RCLCPP_WARN_ONCE(
       get_node()->get_logger(),
@@ -1599,6 +1621,14 @@ rclcpp_action::CancelResponse JointTrajectoryController::goal_cancelled_callback
 void JointTrajectoryController::goal_accepted_callback(
   std::shared_ptr<rclcpp_action::ServerGoalHandle<FollowJTrajAction>> goal_handle)
 {
+  std::vector<std::string> joints;
+  SegmentTolerances default_tolerances;
+  {
+    std::lock_guard<std::mutex> params_lock(params_mutex_);
+    joints = params_.joints;
+    default_tolerances = default_tolerances_;
+  }
+
   // mark a pending goal
   rt_has_pending_goal_ = true;
 
@@ -1614,7 +1644,7 @@ void JointTrajectoryController::goal_accepted_callback(
 
   // Update the active goal
   auto feedback = std::make_shared<FollowJTrajAction::Feedback>();
-  feedback->joint_names = params_.joints;
+  feedback->joint_names = joints;
   resize_joint_trajectory_point(feedback->actual, dof_);
   resize_joint_trajectory_point(feedback->desired, dof_);
   resize_joint_trajectory_point(feedback->error, dof_);
@@ -1625,8 +1655,8 @@ void JointTrajectoryController::goal_accepted_callback(
 
   // Update tolerances if specified in the goal
   auto logger = this->get_node()->get_logger();
-  rt_goal_tolerances_.set(get_segment_tolerances(
-    logger, default_tolerances_, *(goal_handle->get_goal()), params_.joints));
+  rt_goal_tolerances_.set(
+    get_segment_tolerances(logger, default_tolerances, *(goal_handle->get_goal()), joints));
 
   // Set smartpointer to expire for create_wall_timer to delete previous entry from timer list
   goal_handle_timer_.reset();
