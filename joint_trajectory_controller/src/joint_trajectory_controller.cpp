@@ -1628,6 +1628,14 @@ void JointTrajectoryController::goal_accepted_callback(
   rt_goal_tolerances_.set(get_segment_tolerances(
     logger, default_tolerances_, *(goal_handle->get_goal()), params_.joints));
 
+  // update() may have finished the previous goal since the timer last ran. Its result is only
+  // sent by the timer, so send it before the timer is replaced.
+  if (goal_handle_timer_goal_)
+  {
+    goal_handle_timer_goal_->runNonRealtime();
+  }
+  goal_handle_timer_goal_ = rt_goal;
+
   // Set smartpointer to expire for create_wall_timer to delete previous entry from timer list
   goal_handle_timer_.reset();
 

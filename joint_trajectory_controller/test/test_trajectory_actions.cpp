@@ -1289,6 +1289,38 @@ TEST_F(TestTrajectoryActions, preempted_goal_receives_aborted_result)
   EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, common_resultcode_);
 }
 
+TEST_F(TestTrajectoryActions, finished_goal_result_is_sent_when_next_goal_arrives)
+{
+  // Check the goal status once per second, so goal B arrives before A's result is published.
+  SetUpExecutor({rclcpp::Parameter("action_monitor_rate", 1.0)});
+  SetUpControllerHardware();
+
+  rclcpp_action::ResultCode result_a = rclcpp_action::ResultCode::UNKNOWN;
+  {
+    std::vector<JointTrajectoryPoint> points(1);
+    points[0].time_from_start = rclcpp::Duration::from_seconds(0.1);
+    points[0].positions = {1.0, 2.0, 3.0};
+    GoalOptions opts_a;
+    opts_a.result_callback = [&result_a](const GoalHandle::WrappedResult & r)
+    { result_a = r.code; };
+    ASSERT_TRUE(sendActionGoal(points, 1.0, opts_a).get());
+  }
+  // update() reaches A's last point and marks it succeeded
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
+  {
+    std::vector<JointTrajectoryPoint> points(1);
+    points[0].time_from_start = rclcpp::Duration::from_seconds(0.1);
+    points[0].positions = {4.0, 5.0, 6.0};
+    ASSERT_TRUE(sendActionGoal(points, 1.0, goal_options_).get());
+  }
+
+  controller_hw_thread_.join();
+
+  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, result_a);
+  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, common_resultcode_);
+}
+
 TEST_F(TestTrajectoryActions, blend_action_preempt_aborts_old_goal)
 {
   // Goal A has a multi-point trajectory (has_nontrivial_msg() == true) so goal B preempts via
