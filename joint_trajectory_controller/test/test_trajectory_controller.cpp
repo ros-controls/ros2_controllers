@@ -670,10 +670,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_tru
   {
     traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
     EXPECT_NEAR(error.positions[i], 0., EPS);
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], 0., EPS);
@@ -705,10 +702,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_tru
       EXPECT_NEAR(error.positions[i], desired.positions[i] - current.positions[i], EPS);
     }
 
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], desired.velocities[i] - current.velocities[i], EPS);
@@ -719,6 +713,17 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_tru
     {
       // expect: error.accelerations = desired.accelerations - current.accelerations;
       EXPECT_NEAR(error.accelerations[i], desired.accelerations[i] - current.accelerations[i], EPS);
+    }
+  }
+
+  // empty desired velocities should yield zero velocity error without out-of-bounds access
+  desired.velocities.clear();
+  for (size_t i = 0; i < n_joints; ++i)
+  {
+    traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
+    if (traj_controller_->has_velocity_state_interface())
+    {
+      EXPECT_NEAR(error.velocities[i], 0., EPS);
     }
   }
 
@@ -760,10 +765,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_fal
   {
     traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
     EXPECT_NEAR(error.positions[i], 0., EPS);
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], 0., EPS);
@@ -786,10 +788,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_fal
   {
     traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
     EXPECT_NEAR(error.positions[i], desired.positions[i] - current.positions[i], EPS);
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], desired.velocities[i] - current.velocities[i], EPS);
@@ -800,6 +799,17 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_fal
     {
       // expect: error.accelerations = desired.accelerations - current.accelerations;
       EXPECT_NEAR(error.accelerations[i], desired.accelerations[i] - current.accelerations[i], EPS);
+    }
+  }
+
+  // empty desired velocities should yield zero velocity error without out-of-bounds access
+  desired.velocities.clear();
+  for (size_t i = 0; i < n_joints; ++i)
+  {
+    traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
+    if (traj_controller_->has_velocity_state_interface())
+    {
+      EXPECT_NEAR(error.velocities[i], 0., EPS);
     }
   }
 
@@ -1524,10 +1534,7 @@ TEST_P(TrajectoryControllerTestParameterized, velocity_error)
     EXPECT_EQ(state_feedback.velocities, INITIAL_VEL_JOINTS);
   }
   // is the velocity error correct?
-  if (
-    traj_controller_->use_closed_loop_pid_adapter()  // always needed for PID controller
-    || (traj_controller_->has_velocity_state_interface() &&
-        traj_controller_->has_velocity_command_interface()))
+  if (traj_controller_->has_velocity_state_interface())
   {
     // don't check against a value, because spline interpolation might overshoot depending on
     // interface combinations
@@ -3473,6 +3480,65 @@ TEST_F(TrajectoryControllerTest, decelerate_to_hold_position_fallback_no_velocit
   executor.cancel();
 }
 
+TEST_F(TrajectoryControllerTest, activate_fails_without_finite_hold_position)
+{
+  rclcpp::executors::MultiThreadedExecutor executor;
+  SetUpTrajectoryController(executor);
+  ASSERT_TRUE(configure_succeeds(traj_controller_));
+
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  AssignInterfaces(false, {nan, nan, nan});
+
+  EXPECT_NE(
+    traj_controller_->get_node()->activate().id(),
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+
+  executor.cancel();
+}
+
+// std::max(0.0, NaN) == 0.0, so an unwritten (NaN) velocity state must not reach the ramp.
+TEST_F(TrajectoryControllerTest, decelerate_to_hold_position_nan_velocity_state_commands_no_nan)
+{
+  rclcpp::executors::MultiThreadedExecutor executor;
+  constexpr double cmd_timeout = 0.1;
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const std::vector<double> nan_vel = {nan, nan, nan};
+
+  std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("cmd_timeout", cmd_timeout),
+    // timeout only activates when cmd_timeout > constraints.goal_time
+    rclcpp::Parameter("constraints.goal_time", 0.001),
+    rclcpp::Parameter("constraints.joint1.max_deceleration_on_cancel", 10.0),
+    rclcpp::Parameter("constraints.joint2.max_deceleration_on_cancel", 10.0),
+    rclcpp::Parameter("constraints.joint3.max_deceleration_on_cancel", 10.0),
+    rclcpp::Parameter("constraints.decelerate_on_cancel", true)};
+
+  SetUpAndActivateTrajectoryController(
+    executor, params, false, 0.0, 1.0, INITIAL_POS_JOINTS, nan_vel);
+
+  ASSERT_TRUE(traj_controller_->has_velocity_state_interface());
+
+  constexpr auto FIRST_POINT_TIME = std::chrono::milliseconds(250);
+  builtin_interfaces::msg::Duration time_from_start{rclcpp::Duration(FIRST_POINT_TIME)};
+  std::vector<std::vector<double>> points{{INITIAL_POS_JOINTS}};
+  publish(time_from_start, points, rclcpp::Time(0, 0, RCL_STEADY_TIME));
+  traj_controller_->wait_for_trajectory(executor);
+
+  updateController(rclcpp::Duration(FIRST_POINT_TIME));
+  updateController(rclcpp::Duration::from_seconds(cmd_timeout + 0.05));
+  updateController(rclcpp::Duration::from_seconds(0.1));
+
+  for (size_t i = 0; i < 3; ++i)
+  {
+    const auto commanded = pos_cmd_interfaces_[i]->get_optional();
+    ASSERT_TRUE(commanded.has_value());
+    EXPECT_TRUE(std::isfinite(commanded.value()))
+      << "joint " << i << " was commanded a non-finite position: " << commanded.value();
+  }
+
+  executor.cancel();
+}
+
 /**
  * @brief When max_deceleration_on_cancel is 0.0 (the default) for any joint, the
  * controller disables should_decelerate_on_cancel_ internally during configure and falls back
@@ -3684,6 +3750,61 @@ TEST_F(TrajectoryControllerTest, decelerate_to_hold_position_per_joint_calculati
   EXPECT_NEAR(INITIAL_POS_JOINTS[2], expected_hold[2], EPS);
 
   expectCommandPoint(expected_hold, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, false);
+
+  executor.cancel();
+}
+
+// command_joints = [joint3, joint1] is a non-prefix, reordered subset of joint_names_, so
+// map_cmd_to_joints_ = [2, 0]: command index i must not be used as the state index directly.
+TEST_F(TrajectoryControllerTest, decelerate_to_hold_position_non_prefix_command_joints)
+{
+  rclcpp::executors::MultiThreadedExecutor executor;
+  constexpr double cmd_timeout = 0.1;
+  constexpr double max_decel = 10.0;
+  // distinct per-joint velocities: a wrong state index yields a visibly different hold position
+  const std::vector<double> initial_vel = {0.2, -0.3, 0.4};
+  const std::vector<std::string> command_joint_names{joint_names_[2], joint_names_[0]};
+
+  std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("command_joints", command_joint_names),
+    rclcpp::Parameter("cmd_timeout", cmd_timeout),
+    // timeout only activates when cmd_timeout > constraints.goal_time
+    rclcpp::Parameter("constraints.goal_time", 0.001),
+    rclcpp::Parameter("constraints.joint1.max_deceleration_on_cancel", max_decel),
+    rclcpp::Parameter("constraints.joint2.max_deceleration_on_cancel", max_decel),
+    rclcpp::Parameter("constraints.joint3.max_deceleration_on_cancel", max_decel),
+    rclcpp::Parameter("constraints.decelerate_on_cancel", true)};
+
+  SetUpAndActivateTrajectoryController(
+    executor, params, false, 0.0, 1.0, INITIAL_POS_JOINTS, initial_vel);
+
+  ASSERT_TRUE(traj_controller_->has_velocity_state_interface());
+
+  constexpr auto FIRST_POINT_TIME = std::chrono::milliseconds(250);
+  builtin_interfaces::msg::Duration time_from_start{rclcpp::Duration(FIRST_POINT_TIME)};
+  std::vector<std::vector<double>> points{{INITIAL_POS_JOINTS}};
+  publish(time_from_start, points, rclcpp::Time(0, 0, RCL_STEADY_TIME));
+  traj_controller_->wait_for_trajectory(executor);
+
+  updateController(rclcpp::Duration(FIRST_POINT_TIME));
+  updateController(rclcpp::Duration::from_seconds(cmd_timeout + 0.05));
+  updateController(rclcpp::Duration::from_seconds(0.1));
+
+  const auto hold_for_state_index = [&](size_t state_index)
+  {
+    const double direction = (initial_vel[state_index] >= 0.0) ? 1.0 : -1.0;
+    const double stop_dist =
+      (initial_vel[state_index] * initial_vel[state_index]) / (2.0 * max_decel);
+    return INITIAL_POS_JOINTS[state_index] + direction * stop_dist;
+  };
+
+  // joint3 (state index 2) is command index 0; joint1 (state index 0) is command index 1.
+  EXPECT_NEAR(
+    hold_for_state_index(2), pos_cmd_interfaces_[2]->get_optional().value(), COMMON_THRESHOLD)
+    << "joint3 held using the wrong joint's state";
+  EXPECT_NEAR(
+    hold_for_state_index(0), pos_cmd_interfaces_[0]->get_optional().value(), COMMON_THRESHOLD)
+    << "joint1 held using the wrong joint's state";
 
   executor.cancel();
 }

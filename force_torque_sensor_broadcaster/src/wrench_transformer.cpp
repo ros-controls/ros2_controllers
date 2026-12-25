@@ -55,7 +55,7 @@ void WrenchTransformer::init()
   setup_publishers();
 }
 
-void WrenchTransformer::wrench_callback(const geometry_msgs::msg::WrenchStamped::SharedPtr msg)
+void WrenchTransformer::wrench_callback(const geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg)
 {
   if (!msg || msg->header.frame_id.empty())
   {

@@ -18,6 +18,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "controller_interface/helpers.hpp"
@@ -318,31 +319,37 @@ controller_interface::CallbackReturn MecanumDriveController::on_configure(
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
-void MecanumDriveController::reference_callback(const std::shared_ptr<ControllerReferenceMsg> msg)
+void MecanumDriveController::reference_callback(
+  const std::shared_ptr<const ControllerReferenceMsg> msg)
 {
   // If no timestamp provided, use current time for command timestamp
+  rclcpp::Time stamp = msg->header.stamp;
   if (msg->header.stamp.sec == 0 && msg->header.stamp.nanosec == 0u)
   {
     RCLCPP_WARN(
       get_node()->get_logger(),
       "Timestamp in header is missing, using current time as command timestamp.");
-    msg->header.stamp = get_node()->now();
+    stamp = get_node()->now();
   }
 
-  const auto age_of_last_command = get_node()->now() - msg->header.stamp;
+  const auto age_of_last_command = get_node()->now() - stamp;
 
   // Check the timeout condition
   if (ref_timeout_ == rclcpp::Duration::from_seconds(0) || age_of_last_command <= ref_timeout_)
   {
-    input_ref_.set(*msg);
+    input_ref_.set(
+      [&msg, &stamp](ControllerReferenceMsg & stored)
+      {
+        stored = *msg;
+        stored.header.stamp = stamp;
+      });
   }
   else
   {
     RCLCPP_ERROR(
       get_node()->get_logger(),
       "Received message has timestamp %.10f older by %.10f than allowed timeout (%.4f).",
-      rclcpp::Time(msg->header.stamp).seconds(), age_of_last_command.seconds(),
-      ref_timeout_.seconds());
+      stamp.seconds(), age_of_last_command.seconds(), ref_timeout_.seconds());
 
     ControllerReferenceMsg emtpy_msg;
     reset_controller_reference_msg(emtpy_msg, get_node());
@@ -393,7 +400,7 @@ MecanumDriveController::on_export_reference_interfaces_list()
   {
     auto cmd_interface = std::make_shared<hardware_interface::CommandInterface>(
       get_node()->get_name() + reference_interface_names[i], hardware_interface::HW_IF_VELOCITY);
-    cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+    std::ignore = cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
     reference_interfaces.push_back(cmd_interface);
   }
 
@@ -415,12 +422,13 @@ controller_interface::CallbackReturn MecanumDriveController::on_activate(
 controller_interface::CallbackReturn MecanumDriveController::on_deactivate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  bool value_set_no_error = true;
+  bool set_command_error = false;
   for (size_t i = 0; i < NR_CMD_ITFS; ++i)
   {
-    value_set_no_error &= command_interfaces_[i].set_value(0.0);
+    set_command_error |=
+      !command_interfaces_[i].set_value(0.0, std::numeric_limits<unsigned int>::max());
   }
-  if (!value_set_no_error)
+  if (set_command_error)
   {
     RCLCPP_ERROR(
       get_node()->get_logger(),
@@ -463,6 +471,7 @@ controller_interface::return_type MecanumDriveController::update_reference_from_
   }
 
   const auto age_of_last_command = time - current_ref_.header.stamp;
+  bool reference_set = true;
 
   // accept message only if there is no timeout
   if (age_of_last_command <= ref_timeout_ || ref_timeout_ == rclcpp::Duration::from_seconds(0))
@@ -471,9 +480,12 @@ controller_interface::return_type MecanumDriveController::update_reference_from_
       !std::isnan(current_ref_.twist.linear.x) && !std::isnan(current_ref_.twist.linear.y) &&
       !std::isnan(current_ref_.twist.angular.z))
     {
-      ordered_exported_reference_interfaces_[0]->set_value(current_ref_.twist.linear.x);
-      ordered_exported_reference_interfaces_[1]->set_value(current_ref_.twist.linear.y);
-      ordered_exported_reference_interfaces_[2]->set_value(current_ref_.twist.angular.z);
+      reference_set &=
+        ordered_exported_reference_interfaces_[0]->set_value(current_ref_.twist.linear.x);
+      reference_set &=
+        ordered_exported_reference_interfaces_[1]->set_value(current_ref_.twist.linear.y);
+      reference_set &=
+        ordered_exported_reference_interfaces_[2]->set_value(current_ref_.twist.angular.z);
 
       if (ref_timeout_ == rclcpp::Duration::from_seconds(0))
       {
@@ -491,9 +503,9 @@ controller_interface::return_type MecanumDriveController::update_reference_from_
       !std::isnan(current_ref_.twist.linear.x) && !std::isnan(current_ref_.twist.linear.y) &&
       !std::isnan(current_ref_.twist.angular.z))
     {
-      ordered_exported_reference_interfaces_[0]->set_value(0.0);
-      ordered_exported_reference_interfaces_[1]->set_value(0.0);
-      ordered_exported_reference_interfaces_[2]->set_value(0.0);
+      reference_set &= ordered_exported_reference_interfaces_[0]->set_value(0.0);
+      reference_set &= ordered_exported_reference_interfaces_[1]->set_value(0.0);
+      reference_set &= ordered_exported_reference_interfaces_[2]->set_value(0.0);
 
       current_ref_.twist.linear.x = std::numeric_limits<double>::quiet_NaN();
       current_ref_.twist.linear.y = std::numeric_limits<double>::quiet_NaN();
@@ -501,6 +513,12 @@ controller_interface::return_type MecanumDriveController::update_reference_from_
 
       input_ref_.try_set(current_ref_);
     }
+  }
+  if (!reference_set)
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
+      "Failed to set reference interfaces.");
   }
 
   return controller_interface::return_type::OK;
@@ -660,13 +678,13 @@ controller_interface::return_type MecanumDriveController::update_and_write_comma
 
     // Set wheels velocities - The joint names are sorted according to the order documented in the
     // header file!
-    const bool value_set_error =
-      command_interfaces_[FRONT_LEFT].set_value(wheel_front_left_vel) &&
-      command_interfaces_[FRONT_RIGHT].set_value(wheel_front_right_vel) &&
-      command_interfaces_[REAR_RIGHT].set_value(wheel_rear_right_vel) &&
-      command_interfaces_[REAR_LEFT].set_value(wheel_rear_left_vel);
+    bool set_command_error = false;
+    set_command_error |= !command_interfaces_[FRONT_LEFT].set_value(wheel_front_left_vel);
+    set_command_error |= !command_interfaces_[FRONT_RIGHT].set_value(wheel_front_right_vel);
+    set_command_error |= !command_interfaces_[REAR_RIGHT].set_value(wheel_rear_right_vel);
+    set_command_error |= !command_interfaces_[REAR_LEFT].set_value(wheel_rear_left_vel);
     RCLCPP_ERROR_EXPRESSION(
-      get_node()->get_logger(), !value_set_error,
+      get_node()->get_logger(), set_command_error,
       "Setting values to command interfaces has failed! "
       "This means that you are maybe blocking the interface in your hardware for too long.");
   }
@@ -675,13 +693,14 @@ controller_interface::return_type MecanumDriveController::update_and_write_comma
     previous_two_commands_ = std::queue<std::array<double, 3>>(
       std::deque<std::array<double, 3>>{{{0.0, 0.0, 0.0}}, {{0.0, 0.0, 0.0}}});
 
-    bool value_set_no_error = true;
-    value_set_no_error &= command_interfaces_[FRONT_LEFT].set_value(0.0);
-    value_set_no_error &= command_interfaces_[FRONT_RIGHT].set_value(0.0);
-    value_set_no_error &= command_interfaces_[REAR_RIGHT].set_value(0.0);
-    value_set_no_error &= command_interfaces_[REAR_LEFT].set_value(0.0);
+    // Default tries only: blocking the realtime loop is worse than retrying in the next cycle.
+    bool set_command_error = false;
+    set_command_error |= !command_interfaces_[FRONT_LEFT].set_value(0.0);
+    set_command_error |= !command_interfaces_[FRONT_RIGHT].set_value(0.0);
+    set_command_error |= !command_interfaces_[REAR_RIGHT].set_value(0.0);
+    set_command_error |= !command_interfaces_[REAR_LEFT].set_value(0.0);
     RCLCPP_ERROR_EXPRESSION(
-      get_node()->get_logger(), !value_set_no_error,
+      get_node()->get_logger(), set_command_error,
       "Setting values to command interfaces has failed! "
       "This means that you are maybe blocking the interface in your hardware for too long.");
   }
@@ -735,9 +754,17 @@ controller_interface::return_type MecanumDriveController::update_and_write_comma
     controller_state_publisher_->try_publish(controller_state_msg_);
   }
 
-  ordered_exported_reference_interfaces_[0]->set_value(std::numeric_limits<double>::quiet_NaN());
-  ordered_exported_reference_interfaces_[1]->set_value(std::numeric_limits<double>::quiet_NaN());
-  ordered_exported_reference_interfaces_[2]->set_value(std::numeric_limits<double>::quiet_NaN());
+  bool reference_reset = true;
+  for (const auto & ref_itf : ordered_exported_reference_interfaces_)
+  {
+    reference_reset &= ref_itf->set_value(std::numeric_limits<double>::quiet_NaN());
+  }
+  if (!reference_reset)
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
+      "Failed to reset reference interfaces to NaN.");
+  }
 
   return controller_interface::return_type::OK;
 }

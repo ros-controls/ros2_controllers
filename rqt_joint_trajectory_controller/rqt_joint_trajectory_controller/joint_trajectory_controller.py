@@ -278,11 +278,7 @@ class JointTrajectoryController(Plugin):
         # List of running controllers with a valid joint limits specification
         # for _all_ their joints
         if running_jtc and not self._robot_joint_limits:
-            self._robot_joint_limits = {}
-            for jtc_info in running_jtc:
-                self._robot_joint_limits.update(
-                    get_joint_limits(self._node, _jtc_joint_names(jtc_info))
-                )
+            self._robot_joint_limits = get_joint_limits(self._node)
         valid_jtc = []
         if self._robot_joint_limits:
             for jtc_info in running_jtc:
@@ -397,8 +393,8 @@ class JointTrajectoryController(Plugin):
             self._joint_pos[name] = {}
 
         # Update joint display
+        layout = self._widget.joint_group.layout()
         try:
-            layout = self._widget.joint_group.layout()
             for name in self._joint_names:
                 limits = self._robot_joint_limits[name]
                 joint_widget = DoubleEditor(limits["min_position"], limits["max_position"])
@@ -411,11 +407,9 @@ class JointTrajectoryController(Plugin):
 
                 par = partial(self._update_single_cmd_cb, name=name)
                 joint_widget.valueChanged.connect(par)
-        except Exception:
-            # TODO: Can we do better than swallow the exception?
-            from sys import exc_info
-
-            print("Unexpected error:", exc_info()[0])
+        except Exception as e:
+            # Stop at the first failure so widgets stay index-aligned with self._joint_names
+            self._node.get_logger().error(f"Cannot create the widget for joint '{name}': {e}")
 
         # Enter monitor mode (sending commands disabled)
         self._on_jtc_enabled(False)
@@ -509,12 +503,10 @@ class JointTrajectoryController(Plugin):
         traj.joint_names = self._joint_names
         point = JointTrajectoryPoint()
         for name in traj.joint_names:
-            pos = self._joint_pos[name]["position"]
-            cmd = pos
-            try:
-                cmd = self._joint_pos[name]["command"]
-            except KeyError:
-                pass
+            pos = self._joint_pos[name].get("position")
+            if pos is None:
+                return  # no controller state received yet, the trajectory has no start
+            cmd = self._joint_pos[name].get("command", pos)
             max_vel = self._robot_joint_limits[name]["max_velocity"]
             dur.append(max(abs(cmd - pos) / max_vel, self._min_traj_dur))
             point.positions.append(cmd)
@@ -526,7 +518,7 @@ class JointTrajectoryController(Plugin):
             self._cmd_pub.publish(traj)
         except Exception as e:
             # Ignore teardown races on Ctrl+C where context/publisher may vanish mid-callback.
-            if "context is not valid" in str(e) or "destruction was requested" in str(e):
+            if is_shutdown_context_error(e):
                 self._update_cmd_timer.stop()
                 return
             raise

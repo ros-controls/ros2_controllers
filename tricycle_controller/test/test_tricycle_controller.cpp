@@ -18,8 +18,13 @@
 
 #include <gmock/gmock.h>
 
+#include <chrono>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -32,6 +37,7 @@
 #include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/executor.hpp"
 #include "rclcpp/executors.hpp"
+#include "rcutils/logging.h"
 #include "tricycle_controller/tricycle_controller.hpp"
 
 using CallbackReturn = controller_interface::CallbackReturn;
@@ -47,6 +53,20 @@ namespace
 {
 const char traction_joint_name[] = "traction_joint";
 const char steering_joint_name[] = "steering_joint";
+
+std::vector<std::string> logged_warnings;
+
+void record_warnings(
+  const rcutils_log_location_t *, int severity, const char *, rcutils_time_point_value_t,
+  const char * format, va_list * args)
+{
+  if (severity == RCUTILS_LOG_SEVERITY_WARN)
+  {
+    char message[1024];
+    vsnprintf(message, sizeof(message), format, *args);
+    logged_warnings.emplace_back(message);
+  }
+}
 }  // namespace
 
 class TestableTricycleController : public tricycle_controller::TricycleController
@@ -118,6 +138,11 @@ protected:
    */
   void publish(double linear, double angular)
   {
+    publish(linear, angular, pub_node->get_clock()->now());
+  }
+
+  void publish(double linear, double angular, const rclcpp::Time & stamp)
+  {
     int wait_count = 0;
     auto topic = velocity_publisher->get_topic_name();
     while (pub_node->count_subscribers(topic) == 0)
@@ -132,7 +157,7 @@ protected:
     }
 
     geometry_msgs::msg::TwistStamped velocity_message;
-    velocity_message.header.stamp = pub_node->get_clock()->now();
+    velocity_message.header.stamp = stamp;
     velocity_message.twist.linear.x = linear;
     velocity_message.twist.angular.z = angular;
     velocity_publisher->publish(velocity_message);
@@ -262,6 +287,24 @@ TEST_F(TestTricycleController, configure_succeeds_when_joints_are_specified)
   EXPECT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
 }
 
+TEST_F(TestTricycleController, configure_warns_about_deprecation)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+
+  logged_warnings.clear();
+  const auto previous_handler = rcutils_logging_get_output_handler();
+  rcutils_logging_set_output_handler(record_warnings);
+  const auto ret = controller_->on_configure(rclcpp_lifecycle::State());
+  rcutils_logging_set_output_handler(previous_handler);
+
+  ASSERT_EQ(ret, CallbackReturn::SUCCESS);
+  EXPECT_THAT(
+    logged_warnings,
+    testing::Contains(
+      testing::AllOf(
+        testing::HasSubstr("deprecated"), testing::HasSubstr("tricycle_steering_controller"))));
+}
+
 TEST_F(TestTricycleController, activate_fails_without_resources_assigned)
 {
   ASSERT_EQ(InitController(), controller_interface::return_type::OK);
@@ -278,6 +321,30 @@ TEST_F(TestTricycleController, activate_succeeds_with_resources_assigned)
   ASSERT_EQ(controller_->on_configure(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
   assignResources();
   ASSERT_EQ(controller_->on_activate(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
+}
+
+TEST_F(TestTricycleController, deactivate_halts_traction_and_keeps_steering_command)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+  ASSERT_EQ(controller_->on_configure(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
+  assignResources();
+  ASSERT_EQ(controller_->on_activate(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS);
+  ASSERT_TRUE(traction_joint_vel_cmd_->set_value(1.0));
+  ASSERT_TRUE(steering_joint_pos_cmd_->set_value(0.5));
+
+  // Hold the lock longer than the default number of set_value() tries takes,
+  // halting must not give up and leave the wheel moving.
+  std::unique_lock<std::shared_mutex> lock(traction_joint_vel_cmd_->get_mutex());
+  std::thread deactivate_thread(
+    [this]()
+    { EXPECT_EQ(controller_->on_deactivate(rclcpp_lifecycle::State()), CallbackReturn::SUCCESS); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  lock.unlock();
+  deactivate_thread.join();
+
+  EXPECT_EQ(0.0, traction_joint_vel_cmd_->get_optional().value());
+  // Commanding 0.0 would turn the wheel while the robot may still be moving.
+  EXPECT_EQ(0.5, steering_joint_pos_cmd_->get_optional().value());
 }
 
 TEST_F(TestTricycleController, reactivate_with_reassigned_interfaces)
@@ -387,19 +454,21 @@ TEST_F(TestTricycleController, cleanup)
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
     controller_interface::return_type::OK);
+  const double steering_command = steering_joint_pos_cmd_->get_optional().value();
+  ASSERT_NE(0.0, steering_command);
 
   state = controller_->get_node()->deactivate();
   ASSERT_EQ(State::PRIMARY_STATE_INACTIVE, state.id());
 
-  // should be stopped
-  EXPECT_EQ(0.0, steering_joint_pos_cmd_->get_optional().value());
+  // should be stopped, keeping the steering angle
+  EXPECT_EQ(steering_command, steering_joint_pos_cmd_->get_optional().value());
   EXPECT_EQ(0.0, traction_joint_vel_cmd_->get_optional().value());
 
   state = controller_->get_node()->cleanup();
   ASSERT_EQ(State::PRIMARY_STATE_UNCONFIGURED, state.id());
 
-  // should be stopped
-  EXPECT_EQ(0.0, steering_joint_pos_cmd_->get_optional().value());
+  // should be stopped, keeping the steering angle
+  EXPECT_EQ(steering_command, steering_joint_pos_cmd_->get_optional().value());
   EXPECT_EQ(0.0, traction_joint_vel_cmd_->get_optional().value());
 
   executor.cancel();
@@ -462,6 +531,31 @@ TEST_F(TestTricycleController, correct_initialization_using_parameters)
   state = controller_->configure();
   ASSERT_EQ(State::PRIMARY_STATE_INACTIVE, state.id());
   executor.cancel();
+}
+
+TEST_F(TestTricycleController, command_with_zero_timestamp_gets_current_time)
+{
+  ASSERT_EQ(
+    InitController(
+      traction_joint_name, steering_joint_name,
+      {rclcpp::Parameter("wheelbase", 0.4), rclcpp::Parameter("wheel_radius", 1.0)}),
+    controller_interface::return_type::OK);
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+  ASSERT_EQ(State::PRIMARY_STATE_INACTIVE, controller_->configure().id());
+  assignResources();
+  ASSERT_EQ(State::PRIMARY_STATE_ACTIVE, controller_->get_node()->activate().id());
+
+  const auto before = controller_->get_node()->get_clock()->now();
+  publish(1.0, 0.5, rclcpp::Time(0, 0, RCL_ROS_TIME));
+  controller_->wait_for_twist(executor);
+
+  const auto command = controller_->getLastReceivedTwist();
+  ASSERT_NE(command, nullptr);
+  EXPECT_GE(rclcpp::Time(command->header.stamp, RCL_ROS_TIME), before);
+  EXPECT_EQ(command->twist.linear.x, 1.0);
+  EXPECT_EQ(command->twist.angular.z, 0.5);
 }
 
 TEST_F(TestTricycleController, odometry_reset_service)
