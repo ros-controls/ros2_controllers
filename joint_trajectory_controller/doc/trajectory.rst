@@ -220,7 +220,8 @@ it commands, the two lower panels are a joint it omits, with ``omitted_joints_fo
 changes what the omitted joints do afterwards:
 
 * ``false`` (default): The omitted joints hold the position the active trajectory reaches at *traj start*, the
-  same way omitted joints hold without trajectory replacement. There is no suffix.
+  same way omitted joints hold without trajectory replacement. If the new waypoints carry velocities, a joint that
+  is still moving overshoots slightly and settles back into the hold over the first new segment. There is no suffix.
 * ``true``: The omitted joints keep following the active trajectory on its original timing, through the new points
   and, if the new trajectory ends first, through the *suffix*. This matches ROS 1.
 
