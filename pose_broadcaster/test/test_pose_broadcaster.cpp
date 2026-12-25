@@ -19,6 +19,8 @@
 #include <utility>
 #include <vector>
 
+#include "rclcpp/version.h"
+
 using hardware_interface::LoanedStateInterface;
 
 void PoseBroadcasterTest::SetUp()
@@ -56,6 +58,7 @@ void PoseBroadcasterTest::SetUpPoseBroadcaster()
   params.update_rate = 0;
   params.node_namespace = "";
   params.node_options = pose_broadcaster_->define_custom_node_options();
+  params.node_options.append_parameter_override("frame_id", frame_id_);
 
   ASSERT_EQ(pose_broadcaster_->init(params), controller_interface::return_type::OK);
 
@@ -75,9 +78,7 @@ TEST_F(PoseBroadcasterTest, Configure_Success)
 {
   SetUpPoseBroadcaster();
 
-  // Set 'pose_name' and 'frame_id' parameters
   pose_broadcaster_->get_node()->set_parameter({"pose_name", pose_name_});
-  pose_broadcaster_->get_node()->set_parameter({"frame_id", frame_id_});
 
   // Configure controller
   ASSERT_TRUE(configure_succeeds(pose_broadcaster_));
@@ -98,9 +99,7 @@ TEST_F(PoseBroadcasterTest, Activate_Success)
 {
   SetUpPoseBroadcaster();
 
-  // Set 'pose_name' and 'frame_id' parameters
   pose_broadcaster_->get_node()->set_parameter({"pose_name", pose_name_});
-  pose_broadcaster_->get_node()->set_parameter({"frame_id", frame_id_});
 
   // Configure and activate controller
   ASSERT_TRUE(configure_succeeds(pose_broadcaster_));
@@ -140,9 +139,7 @@ TEST_F(PoseBroadcasterTest, Update_Success)
 {
   SetUpPoseBroadcaster();
 
-  // Set 'pose_name' and 'frame_id' parameters
   pose_broadcaster_->get_node()->set_parameter({"pose_name", pose_name_});
-  pose_broadcaster_->get_node()->set_parameter({"frame_id", frame_id_});
 
   // Configure and activate controller
   ASSERT_TRUE(configure_succeeds(pose_broadcaster_));
@@ -157,9 +154,7 @@ TEST_F(PoseBroadcasterTest, PublishSuccess)
 {
   SetUpPoseBroadcaster();
 
-  // Set 'pose_name' and 'frame_id' parameters
   pose_broadcaster_->get_node()->set_parameter({"pose_name", pose_name_});
-  pose_broadcaster_->get_node()->set_parameter({"frame_id", frame_id_});
 
   // Set 'tf.enable' and 'tf.child_frame_id' parameters
   pose_broadcaster_->get_node()->set_parameter({"tf.enable", true});
@@ -204,9 +199,7 @@ TEST_F(PoseBroadcasterTest, invalid_pose_no_tf_published)
 {
   SetUpPoseBroadcaster();
 
-  // Set 'pose_name' and 'frame_id' parameters
   pose_broadcaster_->get_node()->set_parameter({"pose_name", pose_name_});
-  pose_broadcaster_->get_node()->set_parameter({"frame_id", frame_id_});
 
   // Set 'tf.enable' and 'tf.child_frame_id' parameters
   pose_broadcaster_->get_node()->set_parameter({"tf.enable", true});
@@ -250,11 +243,58 @@ TEST_F(PoseBroadcasterTest, invalid_pose_no_tf_published)
   ASSERT_EQ(tf_msg.transforms.size(), 0lu);
 }
 
+TEST_F(PoseBroadcasterTest, frame_id_parameter_is_read_only)
+{
+#if RCLCPP_VERSION_MAJOR < 18
+  GTEST_SKIP() << "This test targets rclcpp 18 or newer.";
+#endif
+
+  SetUpPoseBroadcaster();
+  const auto node = pose_broadcaster_->get_node();
+  ASSERT_TRUE(node->set_parameter({"pose_name", pose_name_}).successful);
+  EXPECT_TRUE(node->describe_parameter("frame_id").read_only);
+
+  const auto expect_read_only = [&](const char * stage)
+  {
+    SCOPED_TRACE(stage);
+    const auto result = node->set_parameter({"frame_id", stage});
+    EXPECT_FALSE(result.successful);
+    EXPECT_EQ(node->get_parameter("frame_id").as_string(), frame_id_);
+  };
+  const auto expect_published_frame = [&](const char * stage)
+  {
+    SCOPED_TRACE(stage);
+    geometry_msgs::msg::PoseStamped pose_msg;
+    subscribe_and_get_message("/test_pose_broadcaster/pose", pose_msg);
+    EXPECT_EQ(pose_msg.header.frame_id, frame_id_);
+    tf2_msgs::msg::TFMessage tf_msg;
+    subscribe_and_get_message("/tf", tf_msg);
+    ASSERT_EQ(tf_msg.transforms.size(), 1u);
+    EXPECT_EQ(tf_msg.transforms.front().header.frame_id, frame_id_);
+  };
+
+  expect_read_only("before_configure");
+  ASSERT_TRUE(configure_succeeds(pose_broadcaster_));
+  expect_read_only("after_configure");
+  ASSERT_TRUE(activate_succeeds(pose_broadcaster_));
+  expect_published_frame("before_active_write");
+  expect_read_only("while_active");
+  expect_published_frame("after_active_write");
+
+  ASSERT_TRUE(deactivate_succeeds(pose_broadcaster_));
+  expect_read_only("after_deactivate");
+  ASSERT_TRUE(cleanup_succeeds(pose_broadcaster_));
+  expect_read_only("after_cleanup");
+  ASSERT_TRUE(configure_succeeds(pose_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(pose_broadcaster_));
+  expect_read_only("after_reactivation");
+  expect_published_frame("after_reactivation");
+}
+
 TEST_F(PoseBroadcasterTest, disabling_tf_after_cleanup_stops_tf_publication)
 {
   SetUpPoseBroadcaster();
   pose_broadcaster_->get_node()->set_parameter({"pose_name", pose_name_});
-  pose_broadcaster_->get_node()->set_parameter({"frame_id", frame_id_});
   pose_broadcaster_->get_node()->set_parameter({"tf.enable", true});
   pose_broadcaster_->get_node()->set_parameter({"tf.child_frame_id", tf_child_frame_id_});
 
