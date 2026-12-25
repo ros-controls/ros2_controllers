@@ -88,9 +88,9 @@ void ForceTorqueSensorBroadcasterTest::subscribe_and_get_message(
   geometry_msgs::msg::WrenchStamped & wrench_msg, std::string & topic_name)
 {
   // create a new subscriber
-  geometry_msgs::msg::WrenchStamped::SharedPtr received_msg;
+  geometry_msgs::msg::WrenchStamped::ConstSharedPtr received_msg;
   rclcpp::Node test_subscription_node("test_subscription_node");
-  auto subs_callback = [&](const geometry_msgs::msg::WrenchStamped::SharedPtr msg)
+  auto subs_callback = [&](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg)
   { received_msg = msg; };
   auto subscription = test_subscription_node.create_subscription<geometry_msgs::msg::WrenchStamped>(
     topic_name, 10, subs_callback);

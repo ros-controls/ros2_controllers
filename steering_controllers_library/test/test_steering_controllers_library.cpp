@@ -868,11 +868,11 @@ TEST_F(SteeringControllersLibraryTest, limited_velocity_published_when_subscribe
   // No parameter is needed: the limited twist is always published.
   EXPECT_FALSE(controller_->get_node()->has_parameter("publish_limited_velocity"));
 
-  ControllerReferenceMsg::SharedPtr received_msg;
+  ControllerReferenceMsg::ConstSharedPtr received_msg;
   rclcpp::Node test_subscription_node("test_subscription_node");
   auto subscription = test_subscription_node.create_subscription<ControllerReferenceMsg>(
     "/test_steering_controllers_library/cmd_vel_out", 10,
-    [&](const ControllerReferenceMsg::SharedPtr cb_msg) { received_msg = cb_msg; });
+    [&](const ControllerReferenceMsg::ConstSharedPtr cb_msg) { received_msg = cb_msg; });
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(test_subscription_node.get_node_base_interface());
 

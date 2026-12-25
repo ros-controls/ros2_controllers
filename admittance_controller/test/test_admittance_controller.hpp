@@ -270,8 +270,9 @@ protected:
   void subscribe_and_get_messages(ControllerStateMsg & msg)
   {
     // create a new subscriber
-    ControllerStateMsg::SharedPtr received_msg;
-    auto subs_callback = [&](const ControllerStateMsg::SharedPtr cb_msg) { received_msg = cb_msg; };
+    ControllerStateMsg::ConstSharedPtr received_msg;
+    auto subs_callback = [&](const ControllerStateMsg::ConstSharedPtr cb_msg)
+    { received_msg = cb_msg; };
     auto subscription = test_subscription_node_->create_subscription<ControllerStateMsg>(
       "/test_admittance_controller/status", 10, subs_callback);
     rclcpp::executors::SingleThreadedExecutor executor;

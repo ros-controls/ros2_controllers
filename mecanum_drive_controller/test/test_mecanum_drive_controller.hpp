@@ -226,9 +226,10 @@ protected:
   void subscribe_to_controller_status_execute_update_and_get_messages(ControllerStateMsg & msg)
   {
     // create a new subscriber
-    ControllerStateMsg::SharedPtr received_msg;
+    ControllerStateMsg::ConstSharedPtr received_msg;
     rclcpp::Node test_subscription_node("test_subscription_node");
-    auto subs_callback = [&](const ControllerStateMsg::SharedPtr cb_msg) { received_msg = cb_msg; };
+    auto subs_callback = [&](const ControllerStateMsg::ConstSharedPtr cb_msg)
+    { received_msg = cb_msg; };
     auto subscription = test_subscription_node.create_subscription<ControllerStateMsg>(
       "/test_mecanum_drive_controller/controller_state", 10, subs_callback);
     rclcpp::executors::SingleThreadedExecutor executor;

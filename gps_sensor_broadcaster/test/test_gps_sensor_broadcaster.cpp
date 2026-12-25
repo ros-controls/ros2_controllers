@@ -125,7 +125,7 @@ public:
     rclcpp::Node test_subscription_node("test_subscription_node");
     auto subscription = test_subscription_node.create_subscription<sensor_msgs::msg::NavSatFix>(
       "/test_gps_sensor_broadcaster/gps/fix", 10,
-      [](const sensor_msgs::msg::NavSatFix::SharedPtr) {});
+      [](const sensor_msgs::msg::NavSatFix::ConstSharedPtr) {});
     gps_broadcaster_->update(rclcpp::Time{}, rclcpp::Duration::from_seconds(0));
     wait_for(subscription);
 
