@@ -318,7 +318,8 @@ TEST_F(PidControllerTest, test_update_logic_chainable_not_use_subscriber_update)
 
   // update reference interface which will be used for calculation
   const double ref_interface_value = 5.0;
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(ref_interface_value);
+  ASSERT_TRUE(
+    controller_->ordered_exported_reference_interfaces_[0]->set_value(ref_interface_value));
 
   // publish a command message which should be ignored as chain mode is on
   publish_commands({10.0}, {0.0});
@@ -368,7 +369,7 @@ TEST_F(PidControllerTest, test_update_logic_angle_wraparound_off)
   ASSERT_FALSE(controller_->params_.gains.dof_names_map[dof_names_[0]].angle_wraparound);
 
   // write reference interface so that the values would be wrapped
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(10.0);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(10.0));
 
   // run update
   ASSERT_EQ(
@@ -405,7 +406,7 @@ TEST_F(PidControllerTest, test_update_logic_angle_wraparound_on)
   ASSERT_TRUE(controller_->params_.gains.dof_names_map[dof_names_[0]].angle_wraparound);
 
   // Write reference interface with values that would wrap, state is 1.1
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(10.0);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(10.0));
 
   // Run update
   ASSERT_EQ(

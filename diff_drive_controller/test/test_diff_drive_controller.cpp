@@ -14,8 +14,10 @@
 
 #include <gmock/gmock.h>
 
-#include <atomic>
+#include <chrono>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -872,6 +874,30 @@ TEST_F(TestDiffDriveController, activate_silently_ignores_with_unnecessary_resou
   ASSERT_TRUE(activate_succeeds(controller_));
 }
 
+TEST_F(TestDiffDriveController, deactivate_halt_retries_until_command_interface_is_free)
+{
+  ASSERT_EQ(
+    InitController(
+      left_wheel_names, right_wheel_names,
+      {rclcpp::Parameter("wheel_separation", 0.4), rclcpp::Parameter("wheel_radius", 0.1)}),
+    controller_interface::return_type::OK);
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  assignResourcesPosFeedback();
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_TRUE(left_wheel_vel_cmd_->set_value(1.0));
+
+  // Hold the lock longer than the default number of set_value() tries takes,
+  // halting must not give up and leave the wheel moving.
+  std::unique_lock<std::shared_mutex> lock(left_wheel_vel_cmd_->get_mutex());
+  std::thread deactivate_thread([this]() { EXPECT_TRUE(deactivate_succeeds(controller_)); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  lock.unlock();
+  deactivate_thread.join();
+
+  EXPECT_EQ(0.0, left_wheel_vel_cmd_->get_optional().value());
+}
+
 TEST_F(TestDiffDriveController, cleanup)
 {
   ASSERT_EQ(
@@ -1114,8 +1140,8 @@ TEST_F(TestDiffDriveController, chainable_controller_chained_mode)
   // (Note: ordered_exported_reference_interfaces_ is protected, but this is
   // a FRIEND_TEST so we can use it)
   const double linear = 3.0;
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(linear);
-  controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(linear));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0));
 
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
@@ -1595,59 +1621,6 @@ TEST_F(TestDiffDriveController, reactivate_with_reassigned_interfaces)
   }
 }
 
-TEST_F(TestDiffDriveController, concurrent_deactivation_and_update)
-{
-  ASSERT_EQ(
-    InitController(
-      left_wheel_names, right_wheel_names,
-      {rclcpp::Parameter("wheel_separation", 0.4), rclcpp::Parameter("wheel_radius", 1.0)}),
-    controller_interface::return_type::OK);
-
-  ASSERT_TRUE(configure_succeeds(controller_));
-  assignResourcesPosFeedback();
-  ASSERT_TRUE(activate_succeeds(controller_));
-
-  rclcpp::executors::SingleThreadedExecutor executor;
-  executor.add_node(controller_->get_node()->get_node_base_interface());
-  publish(1.0, 0.0);
-  controller_->wait_for_twist(executor);
-
-  ASSERT_EQ(
-    controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
-    controller_interface::return_type::OK);
-  EXPECT_EQ(1.0, left_wheel_vel_cmd_->get_optional().value());
-  EXPECT_EQ(1.0, right_wheel_vel_cmd_->get_optional().value());
-
-  std::atomic<bool> stop_updating{false};
-  std::atomic<int> update_count{0};
-
-  // Run update loop concurrently on another thread to simulate the real-time control loop
-  std::thread update_thread(
-    [&]()
-    {
-      while (!stop_updating.load(std::memory_order_relaxed))
-      {
-        controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01));
-        update_count++;
-        std::this_thread::yield();
-      }
-    });
-
-  // Deactivate controller concurrently while updates are running
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  const bool deactivated = deactivate_succeeds(controller_);
-
-  stop_updating.store(true);
-  update_thread.join();
-
-  ASSERT_TRUE(deactivated);
-  EXPECT_GT(update_count.load(), 0);
-  EXPECT_EQ(0.0, left_wheel_vel_cmd_->get_optional().value())
-    << "Wheels should be halted on deactivate()";
-  EXPECT_EQ(0.0, right_wheel_vel_cmd_->get_optional().value())
-    << "Wheels should be halted on deactivate()";
-}
-
 TEST_F(TestDiffDriveController, update_after_deactivation_in_chained_mode)
 {
   ASSERT_EQ(
@@ -1674,16 +1647,20 @@ TEST_F(TestDiffDriveController, update_after_deactivation_in_chained_mode)
   EXPECT_EQ(0.0, left_wheel_vel_cmd_->get_optional().value());
   EXPECT_EQ(0.0, right_wheel_vel_cmd_->get_optional().value());
 
-  // Restore finite chained references after deactivation: even with non-NaN references,
-  // updates after deactivation should not abort or overwrite halted wheel commands.
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(1.0);
-  controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0);
-
+  // Subsequent update after deactivation (before release_interfaces) should not abort
+  // with out-of-bounds handle access under _GLIBCXX_ASSERTIONS.
   EXPECT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
     controller_interface::return_type::OK);
   EXPECT_EQ(0.0, left_wheel_vel_cmd_->get_optional().value());
   EXPECT_EQ(0.0, right_wheel_vel_cmd_->get_optional().value());
+
+  // Even with non-NaN chained references, retained handles remain safe to index.
+  controller_->ordered_exported_reference_interfaces_[0]->set_value(1.0);
+  controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0);
+  EXPECT_EQ(
+    controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
 }
 
 int main(int argc, char ** argv)

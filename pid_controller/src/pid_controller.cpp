@@ -20,6 +20,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "angles/angles.h"
@@ -357,7 +358,7 @@ PidController::on_export_reference_interfaces_list()
     {
       auto cmd_interface = std::make_shared<hardware_interface::CommandInterface>(
         std::string(get_node()->get_name()) + "/" + dof_name, interface);
-      cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+      std::ignore = cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
       reference_interfaces.push_back(cmd_interface);
     }
   }
@@ -379,7 +380,7 @@ PidController::on_export_state_interfaces_list()
     {
       auto state_interface = std::make_shared<hardware_interface::StateInterface>(
         std::string(get_node()->get_name()) + "/" + dof_name, interface);
-      state_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+      std::ignore = state_interface->set_value(std::numeric_limits<double>::quiet_NaN());
       state_interfaces.push_back(state_interface);
     }
   }
@@ -412,11 +413,17 @@ controller_interface::CallbackReturn PidController::on_activate(
   // Initialize reference interfaces from current state so initial reference equals current state
   for (auto & ref_interface : ordered_exported_reference_interfaces_)
   {
-    ref_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+    if (!ref_interface->set_value(std::numeric_limits<double>::quiet_NaN()))
+    {
+      RCLCPP_WARN(get_node()->get_logger(), "Failed to reset reference interface to NaN");
+    }
   }
   for (auto & state_interface : ordered_exported_state_interfaces_)
   {
-    state_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+    if (!state_interface->set_value(std::numeric_limits<double>::quiet_NaN()))
+    {
+      RCLCPP_WARN(get_node()->get_logger(), "Failed to reset state interface to NaN");
+    }
   }
 
   if (params_.set_current_state_as_first_setpoint)
@@ -429,15 +436,18 @@ controller_interface::CallbackReturn PidController::on_activate(
         const auto & state = measured_state_opt.value();
         for (size_t i = 0; i < dof_; ++i)
         {
-          if (i < state.values.size() && !std::isnan(state.values[i]))
+          if (
+            i < state.values.size() && !std::isnan(state.values[i]) &&
+            !ordered_exported_reference_interfaces_[i]->set_value(state.values[i]))
           {
-            ordered_exported_reference_interfaces_[i]->set_value(state.values[i]);
+            RCLCPP_WARN(get_node()->get_logger(), "Failed to set initial reference value");
           }
           if (
             ordered_exported_reference_interfaces_.size() == 2 * dof_ &&
-            i < state.values_dot.size() && !std::isnan(state.values_dot[i]))
+            i < state.values_dot.size() && !std::isnan(state.values_dot[i]) &&
+            !ordered_exported_reference_interfaces_[dof_ + i]->set_value(state.values_dot[i]))
           {
-            ordered_exported_reference_interfaces_[dof_ + i]->set_value(state.values_dot[i]);
+            RCLCPP_WARN(get_node()->get_logger(), "Failed to set initial reference value");
           }
         }
       }
@@ -447,9 +457,11 @@ controller_interface::CallbackReturn PidController::on_activate(
       for (size_t i = 0; i < measured_state_values_.size(); ++i)
       {
         const auto state_interface_value_op = state_interfaces_[i].get_optional();
-        if (state_interface_value_op.has_value())
+        if (
+          state_interface_value_op.has_value() &&
+          !ordered_exported_reference_interfaces_[i]->set_value(state_interface_value_op.value()))
         {
-          ordered_exported_reference_interfaces_[i]->set_value(state_interface_value_op.value());
+          RCLCPP_WARN(get_node()->get_logger(), "Failed to set initial reference value");
         }
       }
     }
@@ -498,19 +510,27 @@ controller_interface::return_type PidController::update_reference_from_subscribe
     current_ref_ = current_ref_op.value();
   }
 
+  bool reference_set = true;
   for (size_t i = 0; i < dof_; ++i)
   {
     if (!std::isnan(current_ref_.values[i]))
     {
-      ordered_exported_reference_interfaces_[i]->set_value(current_ref_.values[i]);
+      reference_set &= ordered_exported_reference_interfaces_[i]->set_value(current_ref_.values[i]);
       if (
         ordered_exported_reference_interfaces_.size() == 2 * dof_ &&
         !std::isnan(current_ref_.values_dot[i]))
       {
-        ordered_exported_reference_interfaces_[dof_ + i]->set_value(current_ref_.values_dot[i]);
+        reference_set &=
+          ordered_exported_reference_interfaces_[dof_ + i]->set_value(current_ref_.values_dot[i]);
       }
       current_ref_.values[i] = std::numeric_limits<double>::quiet_NaN();
     }
+  }
+  if (!reference_set)
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
+      "Failed to set reference interfaces.");
   }
   // save cleared input_ref_
   input_ref_.try_set(current_ref_);
@@ -557,9 +577,16 @@ controller_interface::return_type PidController::update_and_write_commands(
   }
 
   // Fill the information of the exported state interfaces
+  bool state_set = true;
   for (size_t i = 0; i < measured_state_values_.size(); ++i)
   {
-    ordered_exported_state_interfaces_[i]->set_value(measured_state_values_[i]);
+    state_set &= ordered_exported_state_interfaces_[i]->set_value(measured_state_values_[i]);
+  }
+  if (!state_set)
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
+      "Failed to set exported state interfaces.");
   }
 
   // Iterate through all the dofs to calculate the output command
