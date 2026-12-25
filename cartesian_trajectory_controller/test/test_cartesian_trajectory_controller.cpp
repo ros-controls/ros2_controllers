@@ -822,10 +822,10 @@ TEST_F(CartesianTrajectoryControllerTest, publishes_controller_state)
 {
   activate();
   auto listener = std::make_shared<rclcpp::Node>("state_listener");
-  control_msgs::msg::JointTrajectoryControllerState::SharedPtr received;
+  control_msgs::msg::JointTrajectoryControllerState::ConstSharedPtr received;
   auto sub = listener->create_subscription<control_msgs::msg::JointTrajectoryControllerState>(
     "/test_cartesian_trajectory_controller/controller_state", rclcpp::SystemDefaultsQoS(),
-    [&](control_msgs::msg::JointTrajectoryControllerState::SharedPtr msg) { received = msg; });
+    [&](control_msgs::msg::JointTrajectoryControllerState::ConstSharedPtr msg) { received = msg; });
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(listener);
 

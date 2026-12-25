@@ -1007,9 +1007,9 @@ void JointStateBroadcasterTest::activate_and_get_joint_state_message(
   ASSERT_TRUE(configure_succeeds(state_broadcaster_));
   ASSERT_TRUE(activate_succeeds(state_broadcaster_));
 
-  sensor_msgs::msg::JointState::SharedPtr received_msg;
+  sensor_msgs::msg::JointState::ConstSharedPtr received_msg;
   rclcpp::Node test_node("test_node");
-  auto subs_callback = [&](const sensor_msgs::msg::JointState::SharedPtr msg)
+  auto subs_callback = [&](const sensor_msgs::msg::JointState::ConstSharedPtr msg)
   { received_msg = msg; };
   auto subscription =
     test_node.create_subscription<sensor_msgs::msg::JointState>(topic, 10, subs_callback);

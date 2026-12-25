@@ -17,6 +17,7 @@
 
 #include "pid_controller/pid_controller.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <memory>
 #include <string>
@@ -173,7 +174,7 @@ controller_interface::CallbackReturn PidController::on_configure(
   if (params_.use_external_measured_states)
   {
     auto measured_state_callback =
-      [&](const std::shared_ptr<ControllerMeasuredStateMsg> state_msg) -> void
+      [&](const std::shared_ptr<const ControllerMeasuredStateMsg> state_msg) -> void
     {
       if (state_msg->dof_names.size() != reference_and_state_dof_names_.size())
       {
@@ -252,58 +253,40 @@ controller_interface::CallbackReturn PidController::on_configure(
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
-void PidController::reference_callback(const std::shared_ptr<ControllerReferenceMsg> msg)
+void PidController::reference_callback(const std::shared_ptr<const ControllerReferenceMsg> msg)
 {
-  if (msg->dof_names.empty() && msg->values.size() == reference_and_state_dof_names_.size())
+  const auto n = reference_and_state_dof_names_.size();
+  const bool has_dof_names = msg->dof_names.size() == n;
+  if (msg->values.size() != n || !(has_dof_names || msg->dof_names.empty()))
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(),
+      "Size of input data names (%zu) and/or values (%zu) is not matching the expected size (%zu).",
+      msg->dof_names.size(), msg->values.size(), n);
+    return;
+  }
+  if (!has_dof_names)
   {
     RCLCPP_WARN(
       get_node()->get_logger(),
       "Reference massage does not have DoF names defined. "
       "Assuming that value have order as defined state DoFs");
-    auto ref_msg = msg;
-    ref_msg->dof_names = reference_and_state_dof_names_;
-    input_ref_.set(*ref_msg);
   }
-  else if (
-    msg->dof_names.size() == reference_and_state_dof_names_.size() &&
-    msg->values.size() == reference_and_state_dof_names_.size())
-  {
-    auto ref_msg = msg;  // simple initialization
 
-    // sort values in the ref_msg
-    reset_controller_reference_msg(*msg, reference_and_state_dof_names_);
-
-    bool all_found = true;
-    for (size_t i = 0; i < msg->dof_names.size(); ++i)
+  // the values are stored in the received order under the configured DoF names, and values_dot is
+  // truncated or padded with NaN to the number of DoFs, as the update loop reads one derivative per
+  // DoF. Only the fields that are kept are copied, as this runs under the lock the update loop
+  // tries to take.
+  const auto values_dot_end =
+    msg->values_dot.begin() + static_cast<std::ptrdiff_t>(std::min(n, msg->values_dot.size()));
+  input_ref_.set(
+    [&](ControllerReferenceMsg & stored)
     {
-      auto found_it =
-        std::find(ref_msg->dof_names.begin(), ref_msg->dof_names.end(), msg->dof_names[i]);
-      if (found_it == msg->dof_names.end())
-      {
-        all_found = false;
-        RCLCPP_WARN(
-          get_node()->get_logger(), "DoF name '%s' not found in the defined list of state DoFs.",
-          msg->dof_names[i].c_str());
-        break;
-      }
-
-      auto position = static_cast<size_t>(std::distance(ref_msg->dof_names.begin(), found_it));
-      ref_msg->values[position] = msg->values[i];
-      ref_msg->values_dot[position] = msg->values_dot[i];
-    }
-
-    if (all_found)
-    {
-      input_ref_.set(*ref_msg);
-    }
-  }
-  else
-  {
-    RCLCPP_ERROR(
-      get_node()->get_logger(),
-      "Size of input data names (%zu) and/or values (%zu) is not matching the expected size (%zu).",
-      msg->dof_names.size(), msg->values.size(), reference_and_state_dof_names_.size());
-  }
+      stored.dof_names = reference_and_state_dof_names_;
+      stored.values = msg->values;
+      stored.values_dot.assign(msg->values_dot.begin(), values_dot_end);
+      stored.values_dot.resize(n, std::numeric_limits<double>::quiet_NaN());
+    });
 }
 
 controller_interface::InterfaceConfiguration PidController::command_interface_configuration() const

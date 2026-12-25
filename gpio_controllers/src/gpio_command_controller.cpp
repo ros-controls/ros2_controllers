@@ -94,7 +94,7 @@ try
   {
     gpios_command_subscriber_ = get_node()->create_subscription<CmdType>(
       "~/commands", rclcpp::SystemDefaultsQoS(),
-      [this](const CmdType::SharedPtr msg) { rt_command_.set(*msg); });
+      [this](const CmdType::ConstSharedPtr msg) { rt_command_.set(*msg); });
   }
 
   gpio_state_publisher_ =
