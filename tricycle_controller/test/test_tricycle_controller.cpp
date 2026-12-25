@@ -20,6 +20,8 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -35,6 +37,7 @@
 #include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/executor.hpp"
 #include "rclcpp/executors.hpp"
+#include "rcutils/logging.h"
 #include "tricycle_controller/tricycle_controller.hpp"
 
 using CallbackReturn = controller_interface::CallbackReturn;
@@ -50,6 +53,20 @@ namespace
 {
 const char traction_joint_name[] = "traction_joint";
 const char steering_joint_name[] = "steering_joint";
+
+std::vector<std::string> logged_warnings;
+
+void record_warnings(
+  const rcutils_log_location_t *, int severity, const char *, rcutils_time_point_value_t,
+  const char * format, va_list * args)
+{
+  if (severity == RCUTILS_LOG_SEVERITY_WARN)
+  {
+    char message[1024];
+    vsnprintf(message, sizeof(message), format, *args);
+    logged_warnings.emplace_back(message);
+  }
+}
 }  // namespace
 
 class TestableTricycleController : public tricycle_controller::TricycleController
@@ -263,6 +280,24 @@ TEST_F(TestTricycleController, configure_succeeds_when_joints_are_specified)
                            std::string(traction_joint_name) + "/velocity",
                            std::string(steering_joint_name) + "/position"));
   EXPECT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
+}
+
+TEST_F(TestTricycleController, configure_warns_about_deprecation)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+
+  logged_warnings.clear();
+  const auto previous_handler = rcutils_logging_get_output_handler();
+  rcutils_logging_set_output_handler(record_warnings);
+  const auto ret = controller_->on_configure(rclcpp_lifecycle::State());
+  rcutils_logging_set_output_handler(previous_handler);
+
+  ASSERT_EQ(ret, CallbackReturn::SUCCESS);
+  EXPECT_THAT(
+    logged_warnings,
+    testing::Contains(
+      testing::AllOf(
+        testing::HasSubstr("deprecated"), testing::HasSubstr("tricycle_steering_controller"))));
 }
 
 TEST_F(TestTricycleController, activate_fails_without_resources_assigned)

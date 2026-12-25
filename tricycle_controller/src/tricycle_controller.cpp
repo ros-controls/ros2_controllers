@@ -54,9 +54,6 @@ TricycleController::TricycleController() : controller_interface::ControllerInter
 
 CallbackReturn TricycleController::on_init()
 {
-  RCLCPP_WARN(
-    get_node()->get_logger(),
-    "[Deprecated]: the `TricycleController` is replaced by 'TricycleSteeringController'");
   try
   {
     // Create the parameter listener and get the parameters
@@ -250,6 +247,11 @@ controller_interface::return_type TricycleController::update(
 CallbackReturn TricycleController::on_configure(const rclcpp_lifecycle::State & /*previous_state*/)
 {
   auto logger = get_node()->get_logger();
+
+  RCLCPP_WARN(
+    logger,
+    "The tricycle_controller is deprecated and will be removed with the ROS 2 Makoa Mata-Mata "
+    "release. Please use the tricycle_steering_controller instead.");
 
   // update parameters if they have changed
   if (param_listener_->try_update_params(params_))
