@@ -41,4 +41,6 @@ TEST(TestLoadMultiInterfaceForwardController, load_controller)
      "forward_command_controller/MultiInterfaceForwardCommandController"});
 
   ASSERT_NE(cm.load_controller("test_multi_interface_forward_command_controller"), nullptr);
+
+  rclcpp::shutdown();
 }
