@@ -314,6 +314,27 @@ TEST_F(BatteryStateBroadcasterTest, publish_nan_voltage)
   EXPECT_TRUE(battery_state_msg.present);
 }
 
+TEST_F(BatteryStateBroadcasterTest, reactivate_keeps_capacity_sums)
+{
+  SetUpBatteryStateBroadcaster();
+
+  ASSERT_TRUE(configure_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(battery_state_broadcaster_));
+  // Run one update cycle, as controller_manager does while the broadcaster is active.
+  ASSERT_EQ(
+    battery_state_broadcaster_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(deactivate_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(battery_state_broadcaster_));
+
+  RawBatteryStatesMsg raw_battery_states_msg;
+  BatteryStateMsg battery_state_msg;
+  subscribe_and_get_messages(raw_battery_states_msg, battery_state_msg);
+
+  EXPECT_DOUBLE_EQ(battery_state_msg.capacity, 29000.0);
+  EXPECT_DOUBLE_EQ(battery_state_msg.design_capacity, 31000.0);
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

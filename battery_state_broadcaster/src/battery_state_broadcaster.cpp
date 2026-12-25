@@ -322,7 +322,12 @@ controller_interface::CallbackReturn BatteryStateBroadcaster::on_deactivate(
 controller_interface::return_type BatteryStateBroadcaster::update(
   const rclcpp::Time & time, const rclcpp::Duration & /*period*/)
 {
-  sums_ = {};
+  // Keep the capacity sums accumulated in on_configure().
+  sums_.voltage_sum = 0.0f;
+  sums_.temperature_sum = 0.0f;
+  sums_.current_sum = 0.0f;
+  sums_.charge_sum = 0.0f;
+  sums_.percentage_sum = 0.0f;
   std::size_t interface_cnt = 0;
   uint8_t combined_power_supply_status =
     sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_UNKNOWN;
