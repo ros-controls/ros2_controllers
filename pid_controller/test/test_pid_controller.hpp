@@ -39,6 +39,7 @@
 #include "rclcpp_lifecycle/node_interfaces/lifecycle_node_interface.hpp"
 
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using controller_interface::deactivate_succeeds;
 
@@ -67,6 +68,8 @@ class TestablePidController : public pid_controller::PidController
   FRIEND_TEST(PidControllerTest, test_save_i_term_off);
   FRIEND_TEST(PidControllerTest, test_activate_set_current_state_as_first_setpoint_true);
   FRIEND_TEST(PidControllerTest, test_activate_set_current_state_as_first_setpoint_false);
+  FRIEND_TEST(PidControllerTest, test_use_external_measured_states_false_is_read_only);
+  FRIEND_TEST(PidControllerTest, test_use_external_measured_states_true_is_read_only);
 
 public:
   controller_interface::CallbackReturn on_configure(
@@ -149,7 +152,9 @@ public:
   void TearDown() { controller_.reset(nullptr); }
 
 protected:
-  void SetUpController(const std::string controller_name = "test_pid_controller")
+  void SetUpController(
+    const std::string controller_name = "test_pid_controller",
+    bool assign_state_interfaces = true)
   {
     command_publisher_ = command_publisher_node_->create_publisher<ControllerCommandMsg>(
       "/" + controller_name + "/reference", rclcpp::SystemDefaultsQoS());
@@ -176,18 +181,22 @@ protected:
     }
 
     std::vector<hardware_interface::LoanedStateInterface> loaned_state_ifs;
-    loaned_state_ifs.reserve(dof_names_.size() * state_interfaces_.size());
-    state_itfs_.reserve(dof_names_.size() * state_interfaces_.size());
-    size_t index = 0;
-    for (const auto & interface : state_interfaces_)
+    if (assign_state_interfaces)
     {
-      for (const auto & dof_name : dof_names_)
+      loaned_state_ifs.reserve(dof_names_.size() * state_interfaces_.size());
+      state_itfs_.reserve(dof_names_.size() * state_interfaces_.size());
+      size_t index = 0;
+      for (const auto & interface : state_interfaces_)
       {
-        auto state_itf = std::make_shared<hardware_interface::StateInterface>(dof_name, interface);
-        std::ignore = state_itf->set_value(dof_state_values_[index]);
-        state_itfs_.emplace_back(state_itf);
-        loaned_state_ifs.emplace_back(state_itfs_.back(), nullptr);
-        ++index;
+        for (const auto & dof_name : dof_names_)
+        {
+          auto state_itf =
+            std::make_shared<hardware_interface::StateInterface>(dof_name, interface);
+          std::ignore = state_itf->set_value(dof_state_values_[index]);
+          state_itfs_.emplace_back(state_itf);
+          loaned_state_ifs.emplace_back(state_itfs_.back(), nullptr);
+          ++index;
+        }
       }
     }
 

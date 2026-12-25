@@ -53,6 +53,7 @@ pid_controller:
   use_external_measured_states: {
     type: bool,
     default_value: false,
+    read_only: true,
     description: "Use external states from a topic instead from state interfaces."
   }
   gains:

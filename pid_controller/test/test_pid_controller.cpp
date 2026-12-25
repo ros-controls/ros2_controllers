@@ -796,6 +796,163 @@ TEST_F(PidControllerTest, test_activate_set_current_state_as_first_setpoint_fals
   }
 }
 
+TEST_F(PidControllerTest, test_use_external_measured_states_false_is_read_only)
+{
+  SetUpController();
+
+  const auto node = controller_->get_node();
+  EXPECT_TRUE(node->describe_parameter("use_external_measured_states").read_only);
+
+  const auto expect_read_only = [&](const char * stage)
+  {
+    SCOPED_TRACE(stage);
+    const auto result =
+      node->set_parameter(rclcpp::Parameter("use_external_measured_states", true));
+    EXPECT_FALSE(result.successful);
+    EXPECT_FALSE(node->get_parameter("use_external_measured_states").as_bool());
+  };
+
+  expect_read_only("before_configure");
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_FALSE(controller_->params_.use_external_measured_states);
+  EXPECT_EQ(
+    controller_->state_interface_configuration().type,
+    controller_interface::interface_configuration_type::INDIVIDUAL);
+  expect_read_only("after_configure");
+
+  ASSERT_TRUE(activate_succeeds(controller_));
+  controller_->set_reference({5.0});
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(controller_->command_interfaces_[0].get_optional().value(), 5.0);
+
+  // Attempting to toggle while active must be rejected so feedback stays finite and commands
+  // continue updating instead of leaving the previous command stranded.
+  expect_read_only("while_active");
+  ASSERT_TRUE(state_itfs_[0]->set_value(5.0));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_FALSE(controller_->params_.use_external_measured_states);
+  EXPECT_DOUBLE_EQ(controller_->measured_state_values_[0], 5.0);
+  EXPECT_DOUBLE_EQ(controller_->command_interfaces_[0].get_optional().value(), -5.0);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  expect_read_only("after_deactivate");
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  expect_read_only("after_cleanup");
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_FALSE(controller_->params_.use_external_measured_states);
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+}
+
+TEST_F(PidControllerTest, test_use_external_measured_states_true_is_read_only)
+{
+  // Do not loan hardware state interfaces, matching controller_manager when
+  // state_interface_configuration() returns NONE.
+  SetUpController("test_pid_controller_external_measured_states", false);
+
+  const auto node = controller_->get_node();
+  EXPECT_TRUE(node->describe_parameter("use_external_measured_states").read_only);
+
+  const auto expect_read_only = [&](const char * stage)
+  {
+    SCOPED_TRACE(stage);
+    const auto result =
+      node->set_parameter(rclcpp::Parameter("use_external_measured_states", false));
+    EXPECT_FALSE(result.successful);
+    EXPECT_TRUE(node->get_parameter("use_external_measured_states").as_bool());
+  };
+
+  expect_read_only("before_configure");
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(controller_->params_.use_external_measured_states);
+  EXPECT_EQ(
+    controller_->state_interface_configuration().type,
+    controller_interface::interface_configuration_type::NONE);
+  expect_read_only("after_configure");
+
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_TRUE(controller_->state_interfaces_.empty());
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node->get_node_base_interface());
+  auto measured_state_publisher = command_publisher_node_->create_publisher<ControllerCommandMsg>(
+    "/test_pid_controller_external_measured_states/measured_state", rclcpp::SystemDefaultsQoS());
+
+  auto publish_and_wait_measured_state = [&](double value)
+  {
+    ControllerCommandMsg msg;
+    msg.dof_names = dof_names_;
+    msg.values = {value};
+    const auto until = node->get_clock()->now() + std::chrono::seconds(2);
+    while (node->get_clock()->now() < until)
+    {
+      if (
+        command_publisher_node_->count_subscribers(measured_state_publisher->get_topic_name()) > 0)
+      {
+        measured_state_publisher->publish(msg);
+      }
+      executor.spin_some();
+      const auto current = controller_->measured_state_.get();
+      if (!current.values.empty() && current.values[0] == value)
+      {
+        return true;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+  };
+
+  controller_->set_reference({5.0});
+  ASSERT_TRUE(publish_and_wait_measured_state(1.0));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(controller_->measured_state_values_[0], 1.0);
+  EXPECT_DOUBLE_EQ(controller_->command_interfaces_[0].get_optional().value(), 4.0);
+
+  // Attempting to toggle to false while active must be rejected; otherwise update() would
+  // dereference the empty state_interfaces_ vector.
+  expect_read_only("while_active");
+  ASSERT_TRUE(publish_and_wait_measured_state(5.0));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_TRUE(controller_->params_.use_external_measured_states);
+  EXPECT_DOUBLE_EQ(controller_->measured_state_values_[0], 5.0);
+  EXPECT_DOUBLE_EQ(controller_->command_interfaces_[0].get_optional().value(), 0.0);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  expect_read_only("after_deactivate");
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  expect_read_only("after_cleanup");
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_TRUE(controller_->params_.use_external_measured_states);
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
