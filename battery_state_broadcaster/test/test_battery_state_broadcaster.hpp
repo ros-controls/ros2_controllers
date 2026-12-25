@@ -43,6 +43,7 @@
 using BatteryStateMsg = sensor_msgs::msg::BatteryState;
 using RawBatteryStatesMsg = control_msgs::msg::BatteryStateArray;
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using controller_interface::deactivate_succeeds;
 using sensor_msgs::msg::BatteryState;
@@ -69,6 +70,8 @@ class FriendBatteryStateBroadcaster : public battery_state_broadcaster::BatteryS
   FRIEND_TEST(BatteryStateBroadcasterTest, publish_status_success);
   FRIEND_TEST(BatteryStateBroadcasterTest, update_broadcasted_success);
   FRIEND_TEST(BatteryStateBroadcasterTest, publish_nan_voltage);
+  FRIEND_TEST(BatteryStateBroadcasterTest, reactivate_preserves_capacity_sums);
+  FRIEND_TEST(BatteryStateBroadcasterTest, reactivate_preserves_unset_nan_capacities);
 };
 
 class BatteryStateBroadcasterTest : public ::testing::Test
@@ -187,16 +190,17 @@ protected:
   std::unique_ptr<FriendBatteryStateBroadcaster> battery_state_broadcaster_;
 
   void subscribe_and_get_messages(
-    RawBatteryStatesMsg & raw_battery_states_msg, BatteryStateMsg & battery_state_msg)
+    RawBatteryStatesMsg & raw_battery_states_msg, BatteryStateMsg & battery_state_msg,
+    const std::string & controller_name = "test_battery_state_broadcaster")
   {
     // create a new subscriber
     rclcpp::Node test_subscription_node("test_subscription_node");
     auto raw_battery_states_subscription =
       test_subscription_node.create_subscription<RawBatteryStatesMsg>(
-        "/test_battery_state_broadcaster/raw_battery_states", 10,
+        "/" + controller_name + "/raw_battery_states", 10,
         [](const RawBatteryStatesMsg::SharedPtr) {});
     auto battery_state_subscription = test_subscription_node.create_subscription<BatteryStateMsg>(
-      "/test_battery_state_broadcaster/battery_state", 10, [](const BatteryStateMsg::SharedPtr) {});
+      "/" + controller_name + "/battery_state", 10, [](const BatteryStateMsg::SharedPtr) {});
 
     // call update to publish the test value
     // since update doesn't guarantee a published message, republish until received
