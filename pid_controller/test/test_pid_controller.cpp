@@ -490,6 +490,19 @@ TEST_F(PidControllerTest, reference_callback_stores_valid_references)
   EXPECT_EQ(stored.values, unnamed->values);
   EXPECT_EQ(stored.values_dot, unnamed->values_dot);
 
+  // reference without names and derivatives: values_dot is padded with NaN as well, because the
+  // update loop reads one derivative per DoF when two reference interfaces are configured
+  auto unnamed_no_dot = std::make_shared<ControllerCommandMsg>();
+  unnamed_no_dot->values.assign(n, 2.5);
+  controller_->reference_callback(unnamed_no_dot);
+  stored = get_stored();
+  EXPECT_EQ(stored.dof_names, dof_names_);
+  EXPECT_EQ(stored.values, unnamed_no_dot->values);
+  ASSERT_EQ(stored.values_dot.size(), n);
+  EXPECT_TRUE(
+    std::all_of(
+      stored.values_dot.begin(), stored.values_dot.end(), [](double v) { return std::isnan(v); }));
+
   // wrong size: rejected, previous reference is kept
   auto invalid = std::make_shared<ControllerCommandMsg>();
   invalid->values.assign(n + 1, 3.5);
