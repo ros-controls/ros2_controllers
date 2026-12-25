@@ -74,9 +74,10 @@ void RangeSensorBroadcasterTest::configure_broadcaster(std::vector<rclcpp::Param
 void RangeSensorBroadcasterTest::subscribe_and_get_message(sensor_msgs::msg::Range & range_msg)
 {
   // create a new subscriber
-  sensor_msgs::msg::Range::SharedPtr received_msg;
+  sensor_msgs::msg::Range::ConstSharedPtr received_msg;
   rclcpp::Node test_subscription_node("test_subscription_node");
-  auto subs_callback = [&](const sensor_msgs::msg::Range::SharedPtr msg) { received_msg = msg; };
+  auto subs_callback = [&](const sensor_msgs::msg::Range::ConstSharedPtr msg)
+  { received_msg = msg; };
   auto subscription = test_subscription_node.create_subscription<sensor_msgs::msg::Range>(
     "/test_range_sensor_broadcaster/range", 10, subs_callback);
   rclcpp::executors::SingleThreadedExecutor executor;

@@ -167,7 +167,7 @@ protected:
 
 private:
   // callback for topic interface
-  void reference_callback(const std::shared_ptr<ControllerTwistReferenceMsg> msg);
+  void reference_callback(const std::shared_ptr<const ControllerTwistReferenceMsg> msg);
 };
 
 }  // namespace steering_controllers_library
