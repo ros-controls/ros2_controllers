@@ -229,6 +229,35 @@ TEST_F(JointStateBroadcasterTest, ActivateEmptyTest)
   ASSERT_THAT(joint_state_msg.effort, SizeIs(NUM_JOINTS));
 }
 
+TEST_F(JointStateBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpStateBroadcaster();
+
+  ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+  const auto cmd_if_names = state_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = state_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(joint_names_.size() * 3));
+  const auto map_interface_to_joint_state = state_broadcaster_->map_interface_to_joint_state_;
+
+  ASSERT_TRUE(activate_succeeds(state_broadcaster_));
+  const auto joint_state_names = state_broadcaster_->joint_state_msg_.name;
+  const auto num_mapped_joints = state_broadcaster_->name_if_value_mapping_.size();
+  ASSERT_THAT(joint_state_names, ElementsAreArray(joint_names_));
+  ASSERT_TRUE(deactivate_succeeds(state_broadcaster_));
+
+  ASSERT_TRUE(cleanup_succeeds(state_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+  EXPECT_EQ(state_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(state_broadcaster_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(state_broadcaster_->map_interface_to_joint_state_, map_interface_to_joint_state);
+
+  // the joint state message is built again from the same interfaces
+  ASSERT_TRUE(activate_succeeds(state_broadcaster_));
+  EXPECT_EQ(state_broadcaster_->joint_state_msg_.name, joint_state_names);
+  EXPECT_THAT(state_broadcaster_->joint_state_msg_.position, SizeIs(joint_names_.size()));
+  EXPECT_EQ(state_broadcaster_->name_if_value_mapping_.size(), num_mapped_joints);
+}
+
 TEST_F(JointStateBroadcasterTest, ReactivateTheControllerWithDifferentInterfacesTest)
 {
   // publisher not initialized yet
