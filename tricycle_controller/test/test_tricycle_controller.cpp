@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "controller_interface/test_utils.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/loaned_state_interface.hpp"
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
@@ -38,6 +39,8 @@
 #include "tricycle_controller/tricycle_controller.hpp"
 
 using CallbackReturn = controller_interface::CallbackReturn;
+using controller_interface::cleanup_succeeds;
+using controller_interface::configure_succeeds;
 using hardware_interface::HW_IF_POSITION;
 using hardware_interface::HW_IF_VELOCITY;
 using hardware_interface::LoanedCommandInterface;
@@ -271,6 +274,43 @@ TEST_F(TestTricycleController, configure_succeeds_when_joints_are_specified)
   EXPECT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
 }
 
+<<<<<<< HEAD
+=======
+TEST_F(TestTricycleController, configure_cleanup_configure_same_interfaces)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+}
+
+TEST_F(TestTricycleController, configure_warns_about_deprecation)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+
+  logged_warnings.clear();
+  const auto previous_handler = rcutils_logging_get_output_handler();
+  rcutils_logging_set_output_handler(record_warnings);
+  const auto ret = controller_->on_configure(rclcpp_lifecycle::State());
+  rcutils_logging_set_output_handler(previous_handler);
+
+  ASSERT_EQ(ret, CallbackReturn::SUCCESS);
+  EXPECT_THAT(
+    logged_warnings,
+    testing::Contains(
+      testing::AllOf(
+        testing::HasSubstr("deprecated"), testing::HasSubstr("tricycle_steering_controller"))));
+}
+
+>>>>>>> edbbba1 (Add configure → cleanup → configure tests to all controllers (#2841))
 TEST_F(TestTricycleController, activate_fails_without_resources_assigned)
 {
   ASSERT_EQ(InitController(), controller_interface::return_type::OK);
