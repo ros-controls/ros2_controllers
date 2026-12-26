@@ -22,6 +22,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <queue>
 #include <shared_mutex>
 #include <string>
@@ -40,6 +41,59 @@ class MecanumDriveControllerTest
 : public MecanumDriveControllerFixture<TestableMecanumDriveController>
 {
 };
+
+struct GeometryParameterCase
+{
+  std::string name;
+  std::optional<double> value;
+  controller_interface::return_type expected;
+};
+
+class MecanumDriveGeometryParameterTest : public ::testing::TestWithParam<GeometryParameterCase>
+{
+};
+
+TEST_P(MecanumDriveGeometryParameterTest, initialization_validates_geometry)
+{
+  const auto & test_case = GetParam();
+
+  mecanum_drive_controller::MecanumDriveController controller;
+  controller_interface::ControllerInterfaceParams params;
+  params.controller_name = "test_mecanum_geometry";
+  params.robot_description = "";
+  params.update_rate = 0;
+  params.node_namespace = "";
+  params.node_options = controller.define_custom_node_options();
+  params.node_options.use_global_arguments(false);
+
+  params.node_options.append_parameter_override(
+    "front_left_wheel_command_joint_name", std::string("fl_wheel"));
+  params.node_options.append_parameter_override(
+    "front_right_wheel_command_joint_name", std::string("fr_wheel"));
+  params.node_options.append_parameter_override(
+    "rear_right_wheel_command_joint_name", std::string("rr_wheel"));
+  params.node_options.append_parameter_override(
+    "rear_left_wheel_command_joint_name", std::string("rl_wheel"));
+  params.node_options.append_parameter_override("kinematics.wheels_radius", 0.05);
+
+  if (test_case.value.has_value())
+  {
+    params.node_options.append_parameter_override(
+      "kinematics.sum_of_robot_center_projection_on_X_Y_axis", test_case.value.value());
+  }
+
+  EXPECT_EQ(controller.init(params), test_case.expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  GeometryParameterValidation, MecanumDriveGeometryParameterTest,
+  ::testing::Values(
+    GeometryParameterCase{"Missing", std::nullopt, controller_interface::return_type::ERROR},
+    GeometryParameterCase{"Zero", 0.0, controller_interface::return_type::ERROR},
+    GeometryParameterCase{"Negative", -0.4, controller_interface::return_type::ERROR},
+    GeometryParameterCase{"Positive", 0.4, controller_interface::return_type::OK}),
+  [](const ::testing::TestParamInfo<GeometryParameterCase> & case_info)
+  { return case_info.param.name; });
 
 TEST_F(MecanumDriveControllerTest, when_controller_is_configured_expect_all_parameters_set)
 {
