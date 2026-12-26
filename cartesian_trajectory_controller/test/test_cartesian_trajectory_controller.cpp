@@ -747,6 +747,31 @@ TEST_F(CartesianTrajectoryControllerTest, deactivate_and_reactivate)
   EXPECT_LT((fk(joint_values_).translation() - tgt.first).norm(), 1e-3);
 }
 
+// A second configure gives the same interfaces, and the controller still tracks a target.
+TEST_F(CartesianTrajectoryControllerTest, configure_cleanup_configure_same_interfaces)
+{
+  setup_controller();
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+
+  assign_interfaces();
+  ASSERT_TRUE(activate_succeeds(controller_));
+  run(1);
+  const Eigen::Isometry3d x0 = fk(HOME);
+  const auto tgt = offset_pose(x0, {0.03, 0.02, -0.02}, 0.10);
+  controller_->reference_callback(make_pose_msg(BASE, tgt.first, tgt.second, 1.0));
+  run(200);
+  EXPECT_LT((fk(joint_values_).translation() - tgt.first).norm(), 1e-3);
+}
+
 // The joints in another order configure, the same as in chain order.
 TEST_F(CartesianTrajectoryControllerTest, accepts_joints_not_in_chain_order)
 {
