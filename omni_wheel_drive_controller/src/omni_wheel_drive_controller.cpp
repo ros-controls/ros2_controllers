@@ -20,6 +20,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "controller_interface/tf_prefix.hpp"
@@ -94,29 +95,36 @@ controller_interface::CallbackReturn OmniWheelDriveController::on_configure(
   // Initialize velocity command subscriber and define its callback function
   velocity_command_subscriber_ = get_node()->create_subscription<TwistStamped>(
     DEFAULT_COMMAND_IN_TOPIC, rclcpp::SystemDefaultsQoS(),
-    [this](const std::shared_ptr<TwistStamped> msg) -> void
+    [this](const TwistStamped::ConstSharedPtr msg) -> void
     {
       if (!subscriber_is_active_)
       {
         RCLCPP_WARN(get_node()->get_logger(), "Can't accept new commands. subscriber is inactive");
         return;
       }
+      // copy only accepted commands, with the effective timestamp
+      rclcpp::Time stamp = msg->header.stamp;
       if ((msg->header.stamp.sec == 0) && (msg->header.stamp.nanosec == 0))
       {
         RCLCPP_WARN_ONCE(
           get_node()->get_logger(),
           "Received TwistStamped with zero timestamp, setting it to current "
           "time, this message will only be shown once");
-        msg->header.stamp = get_node()->now();
+        stamp = get_node()->now();
       }
 
-      const auto current_time_diff = get_node()->now() - msg->header.stamp;
+      const auto current_time_diff = get_node()->now() - stamp;
 
       if (
         cmd_vel_timeout_ == rclcpp::Duration::from_seconds(0.0) ||
         current_time_diff < cmd_vel_timeout_)
       {
-        received_velocity_msg_.set(*msg);
+        received_velocity_msg_.set(
+          [&msg, &stamp](TwistStamped & stored)
+          {
+            stored = *msg;
+            stored.header.stamp = stamp;
+          });
       }
       else
       {
@@ -124,8 +132,7 @@ controller_interface::CallbackReturn OmniWheelDriveController::on_configure(
           get_node()->get_logger(),
           "Ignoring the received message (timestamp %.10f) because it is older than "
           "the current time by %.10f seconds, which exceeds the allowed timeout (%.4f)",
-          rclcpp::Time(msg->header.stamp).seconds(), current_time_diff.seconds(),
-          cmd_vel_timeout_.seconds());
+          stamp.seconds(), current_time_diff.seconds(), cmd_vel_timeout_.seconds());
       }
     });
 
@@ -282,20 +289,24 @@ controller_interface::return_type OmniWheelDriveController::update_reference_fro
   }
 
   const auto age_of_last_command = time - command_msg_.header.stamp;
+  bool reference_set = true;
   // Brake if cmd_vel has timeout, override the stored command
   if (age_of_last_command > cmd_vel_timeout_)
   {
-    ordered_exported_reference_interfaces_[0]->set_value(0.0);
-    ordered_exported_reference_interfaces_[1]->set_value(0.0);
-    ordered_exported_reference_interfaces_[2]->set_value(0.0);
+    reference_set &= ordered_exported_reference_interfaces_[0]->set_value(0.0);
+    reference_set &= ordered_exported_reference_interfaces_[1]->set_value(0.0);
+    reference_set &= ordered_exported_reference_interfaces_[2]->set_value(0.0);
   }
   else if (
     std::isfinite(command_msg_.twist.linear.x) && std::isfinite(command_msg_.twist.linear.y) &&
     std::isfinite(command_msg_.twist.angular.z))
   {
-    ordered_exported_reference_interfaces_[0]->set_value(command_msg_.twist.linear.x);
-    ordered_exported_reference_interfaces_[1]->set_value(command_msg_.twist.linear.y);
-    ordered_exported_reference_interfaces_[2]->set_value(command_msg_.twist.angular.z);
+    reference_set &=
+      ordered_exported_reference_interfaces_[0]->set_value(command_msg_.twist.linear.x);
+    reference_set &=
+      ordered_exported_reference_interfaces_[1]->set_value(command_msg_.twist.linear.y);
+    reference_set &=
+      ordered_exported_reference_interfaces_[2]->set_value(command_msg_.twist.angular.z);
   }
   else
   {
@@ -303,6 +314,11 @@ controller_interface::return_type OmniWheelDriveController::update_reference_fro
       logger, *get_node()->get_clock(),
       static_cast<rcutils_duration_value_t>(cmd_vel_timeout_.seconds() * 1000),
       "Command message contains NaNs. Not updating reference interfaces.");
+  }
+  if (!reference_set)
+  {
+    RCLCPP_WARN_THROTTLE(
+      logger, *get_node()->get_clock(), 1000, "Failed to set reference interfaces.");
   }
 
   return controller_interface::return_type::OK;
@@ -573,7 +589,10 @@ void OmniWheelDriveController::reset_buffers()
 {
   for (const auto & interface : ordered_exported_reference_interfaces_)
   {
-    interface->set_value(std::numeric_limits<double>::quiet_NaN());
+    if (!interface->set_value(std::numeric_limits<double>::quiet_NaN()))
+    {
+      RCLCPP_WARN(get_node()->get_logger(), "Failed to reset reference interface to NaN");
+    }
   }
 
   // Fill RealtimeBox with NaNs so it will contain a known value
@@ -603,7 +622,7 @@ OmniWheelDriveController::on_export_reference_interfaces_list()
   {
     auto cmd_interface = std::make_shared<hardware_interface::CommandInterface>(
       get_node()->get_name() + reference_interface_names[i], hardware_interface::HW_IF_VELOCITY);
-    cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+    std::ignore = cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
     reference_interfaces.push_back(cmd_interface);
   }
 

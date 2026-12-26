@@ -186,7 +186,7 @@ protected:
 
 private:
   // callback for topic interface
-  void reference_callback(const std::shared_ptr<ControllerTwistReferenceMsg> msg);
+  void reference_callback(const std::shared_ptr<const ControllerTwistReferenceMsg> msg);
 
   // Read and increment the received sequence while holding the input_ref_ lock.
   uint64_t received_reference_sequence_ = 0;
