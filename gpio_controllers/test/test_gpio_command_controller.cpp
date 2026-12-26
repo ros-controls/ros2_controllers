@@ -53,6 +53,7 @@ using hardware_interface::LoanedStateInterface;
 using CmdType = control_msgs::msg::DynamicInterfaceGroupValues;
 using StateType = control_msgs::msg::DynamicInterfaceGroupValues;
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using hardware_interface::CommandInterface;
 using hardware_interface::StateInterface;
@@ -343,6 +344,48 @@ TEST_F(
   ASSERT_EQ(result, controller_interface::return_type::OK);
 
   ASSERT_FALSE(configure_succeeds(controller_));
+}
+
+TEST_F(GpioCommandControllerTestSuite, ConfigureCleanupConfigureSameInterfaces)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", gpio_names},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"command_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{"dig.1", "dig.2"}},
+     {"state_interfaces.gpio2.interfaces", std::vector<std::string>{"ana.1"}}});
+  ASSERT_EQ(
+    controller_->init(create_ctrl_params(node_options)), controller_interface::return_type::OK);
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  ASSERT_EQ(cmd_if_names.size(), 3u);
+  ASSERT_EQ(state_if_names.size(), 3u);
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+}
+
+TEST_F(GpioCommandControllerTestSuite, ConfigureCleanupConfigureSameStateInterfacesFromUrdf)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {{"gpios", std::vector<std::string>{"gpio1"}},
+     {"command_interfaces.gpio1.interfaces", std::vector<std::string>{}},
+     {"state_interfaces.gpio1.interfaces", std::vector<std::string>{}}});
+  ASSERT_EQ(
+    controller_->init(create_ctrl_params(node_options, minimal_robot_urdf_with_gpio)),
+    controller_interface::return_type::OK);
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  ASSERT_FALSE(state_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
 }
 
 TEST_F(GpioCommandControllerTestSuite, ConfigureAndActivateParamsSuccess)
