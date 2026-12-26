@@ -177,6 +177,13 @@ public:
 
   auto & get_new_trajectory_msg_mutex() { return rt_new_trajectory_msg_.get_mutex(); }
 
+  bool has_active_goal(const rclcpp_action::GoalUUID & goal_id)
+  {
+    RealtimeGoalHandlePtr active_goal;
+    rt_active_goal_.get([&](const auto & goal) { active_goal = goal; });
+    return active_goal && active_goal->gh_->get_goal_id() == goal_id;
+  }
+
   joint_trajectory_controller::SegmentTolerances get_active_tolerances()
   {
     return rt_goal_tolerances_.get();
