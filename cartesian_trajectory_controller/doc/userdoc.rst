@@ -66,9 +66,11 @@ If the message carries no timing, the controller synthesizes it from ``max_carte
 ``max_angular_speed``.
 Each segment is given the time it needs to stay within both limits when moving from rest to rest,
 with a floor of ``resample_dt`` so that coincident poses still advance in time.
-This is exact for a single target reached from rest; when the arm is already moving, or the message
-holds several poses, the limits can be exceeded, see
-:ref:`cartesian_trajectory_controller_limitations`.
+This is exact for a single target reached from rest.
+When the poses turn back on themselves, the path is split at each turning point and the arm stops
+there, so the speed limits hold across reversals.
+When the arm is already moving, on sharp turns that do not reverse, or for rotation, the limits can
+still be exceeded, see :ref:`cartesian_trajectory_controller_limitations`.
 
 Choosing ``resample_dt``
 ^^^^^^^^^^^^^^^^^^^^^^^^
