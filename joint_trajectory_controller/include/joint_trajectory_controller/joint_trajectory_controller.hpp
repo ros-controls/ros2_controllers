@@ -26,7 +26,7 @@
 #include "control_msgs/msg/speed_scaling_factor.hpp"
 #include "control_msgs/srv/query_trajectory_state.hpp"
 #include "control_toolbox/pid.hpp"
-#include "controller_interface/controller_interface.hpp"
+#include "controller_interface/chainable_controller_interface.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
 #include "joint_trajectory_controller/interpolation_methods.hpp"
@@ -52,7 +52,7 @@ using namespace std::chrono_literals;  // NOLINT
 namespace joint_trajectory_controller
 {
 
-class JointTrajectoryController : public controller_interface::ControllerInterface
+class JointTrajectoryController : public controller_interface::ChainableControllerInterface
 {
 public:
   JointTrajectoryController();
@@ -61,7 +61,18 @@ public:
 
   controller_interface::InterfaceConfiguration state_interface_configuration() const override;
 
-  controller_interface::return_type update(
+  /**
+   * @brief Update the speed scaling and the parameters. Then write the commands from the active
+   * trajectory, or in chained mode from the reference interfaces.
+   */
+  controller_interface::return_type update_and_write_commands(
+    const rclcpp::Time & time, const rclcpp::Duration & period) override;
+
+  /**
+   * @brief Take the active action goal and a new trajectory from the topic or the action server.
+   * The controller manager calls it only when the controller is not in chained mode.
+   */
+  controller_interface::return_type update_reference_from_subscribers(
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
 
   controller_interface::CallbackReturn on_init() override;
@@ -79,6 +90,42 @@ public:
     const rclcpp_lifecycle::State & previous_state) override;
 
 protected:
+  /**
+   * @brief Export the reference interfaces '<controller name>/<joint>/<type>' of all joints for
+   * the types in reference_interface_types_.
+   *
+   * In chained mode, a preceding controller (for example a JTC for several robots) writes the
+   * desired state of each control cycle to these interfaces.
+   */
+  std::vector<hardware_interface::CommandInterface::SharedPtr> on_export_reference_interfaces_list()
+    override;
+
+  /**
+   * @brief Abort the active goal and clear the trajectory when the chained mode changes.
+   */
+  bool on_set_chained_mode(bool chained_mode) override;
+
+  /**
+   * @brief Write the commands for the desired state from the reference interfaces.
+   *
+   * Missing (NaN) position references keep the last command. Missing velocity, acceleration and
+   * effort references are zero, also for types that are not exported. If the preceding controller
+   * holds the lock of a reference, the value of the last cycle stays.
+   */
+  void update_commands_in_chained_mode(const rclcpp::Time & time, const rclcpp::Duration & period);
+
+  /// Desired state in chained mode, from the reference interfaces.
+  trajectory_msgs::msg::JointTrajectoryPoint chained_desired_;
+
+  /**
+   * Types of the reference interfaces, in the order of export. Set in on_configure(): position,
+   * velocity and acceleration always, effort only with effort command interfaces.
+   */
+  std::vector<std::string> reference_interface_types_;
+  /// Index of the first reference of each type of allowed_interface_types_ in
+  /// ordered_exported_reference_interfaces_. Negative if the type is not exported.
+  std::vector<int> reference_type_offsets_;
+
   // To reduce number of variables and to make the code shorter the interfaces are ordered in types
   // as the following constants
   const std::vector<std::string> allowed_interface_types_ = {
