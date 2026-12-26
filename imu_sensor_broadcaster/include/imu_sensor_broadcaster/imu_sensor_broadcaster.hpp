@@ -78,6 +78,8 @@ protected:
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr sensor_state_publisher_;
   std::unique_ptr<StatePublisher> realtime_publisher_;
   sensor_msgs::msg::Imu state_message_;
+  // sensor values and static covariances before the rotation offset is applied
+  sensor_msgs::msg::Imu input_message_;
 };
 
 }  // namespace imu_sensor_broadcaster
