@@ -22,6 +22,7 @@
 #include <memory>
 
 #include "controller_interface/controller_interface.hpp"
+#include "rclcpp/node_options.hpp"
 #include "rclcpp_lifecycle/state.hpp"
 #include "realtime_tools/realtime_publisher.hpp"
 #include "semantic_components/range_sensor.hpp"
@@ -37,6 +38,8 @@ public:
   controller_interface::InterfaceConfiguration command_interface_configuration() const override;
 
   controller_interface::InterfaceConfiguration state_interface_configuration() const override;
+  rclcpp::NodeOptions define_custom_node_options() const override;
+
   controller_interface::CallbackReturn on_init() override;
 
   controller_interface::CallbackReturn on_configure(

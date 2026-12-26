@@ -4,6 +4,10 @@ Migration Guides: Kilted Kaiju to Lyrical Luth
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 This list summarizes important changes between Kilted Kaiju (previous) and Lyrical Luth (current) releases, where changes to user code might be necessary.
 
+range_sensor_broadcaster
+************************
+* Set the sensor name, frame ID, radiation type, field of view, and range limits in the controller parameter file before loading the broadcaster. To change these parameters, unload the broadcaster and load it again with the updated file.
+
 joint_state_broadcaster
 *****************************
 * Removed interfaces with other data types than double for publishing to ``dynamic_joint_states``. (`#2115 <https://github.com/ros-controls/ros2_controllers/pull/2115>`_).
