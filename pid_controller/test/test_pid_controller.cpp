@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 
+#include "rclcpp/version.h"
+
 class PidControllerTest : public PidControllerFixture<TestablePidController>
 {
 };
@@ -922,6 +924,11 @@ TEST_F(PidControllerTest, test_use_external_measured_states_false_is_read_only)
 
 TEST_F(PidControllerTest, test_use_external_measured_states_true_is_read_only)
 {
+#if RCLCPP_VERSION_MAJOR < 21
+  // Overrides are auto-declared without the read_only descriptor, see define_custom_node_options()
+  GTEST_SKIP() << "read_only is not applied to parameter overrides in this rclcpp version";
+#endif
+
   // Do not loan hardware state interfaces, matching controller_manager when
   // state_interface_configuration() returns NONE.
   SetUpController("test_pid_controller_external_measured_states", false);
