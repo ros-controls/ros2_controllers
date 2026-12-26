@@ -1291,34 +1291,42 @@ TEST_F(TestTrajectoryActions, preempted_goal_receives_aborted_result)
 
 TEST_F(TestTrajectoryActions, finished_goal_result_is_sent_when_next_goal_arrives)
 {
-  // Check the goal status once per second, so goal B arrives before A's result is published.
   SetUpExecutor({rclcpp::Parameter("action_monitor_rate", 1.0)});
-  SetUpControllerHardware();
+  update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
 
-  rclcpp_action::ResultCode result_a = rclcpp_action::ResultCode::UNKNOWN;
+  std::vector<JointTrajectoryPoint> points(2);
+  points[0].time_from_start = rclcpp::Duration::from_seconds(0.05);
+  points[1].time_from_start = rclcpp::Duration::from_seconds(0.1);
+  points[0].positions = points[1].positions = INITIAL_POS_JOINTS;
+
+  // Finish each goal on the test thread without waiting for the 1 Hz result timer.
+  auto finish_goal = [&]()
   {
-    std::vector<JointTrajectoryPoint> points(1);
-    points[0].time_from_start = rclcpp::Duration::from_seconds(0.1);
-    points[0].positions = {1.0, 2.0, 3.0};
-    GoalOptions opts_a;
-    opts_a.result_callback = [&result_a](const GoalHandle::WrappedResult & r)
-    { result_a = r.code; };
-    ASSERT_TRUE(sendActionGoal(points, 1.0, opts_a).get());
-  }
-  // update() reaches A's last point and marks it succeeded
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    for (size_t k = 0; k < 100 && !traj_controller_->has_nontrivial_traj(); ++k)
+    {
+      UpdateCycles(1);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_TRUE(traj_controller_->has_nontrivial_traj());
+    UpdateCycles(15);
+    ASSERT_TRUE(traj_controller_->has_trivial_traj());
+  };
 
-  {
-    std::vector<JointTrajectoryPoint> points(1);
-    points[0].time_from_start = rclcpp::Duration::from_seconds(0.1);
-    points[0].positions = {4.0, 5.0, 6.0};
-    ASSERT_TRUE(sendActionGoal(points, 1.0, goal_options_).get());
-  }
+  const auto first = sendActionGoal(points, 1.0, GoalOptions{}).get();
+  ASSERT_TRUE(first);
+  auto first_result = action_client_->async_get_result(first);
+  finish_goal();
+  ASSERT_EQ(std::future_status::timeout, first_result.wait_for(std::chrono::seconds(0)));
 
-  controller_hw_thread_.join();
+  const auto second = sendActionGoal(points, 1.0, GoalOptions{}).get();
+  ASSERT_TRUE(second);
+  auto second_result = action_client_->async_get_result(second);
+  finish_goal();
 
-  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, result_a);
-  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, common_resultcode_);
+  ASSERT_EQ(std::future_status::ready, first_result.wait_for(std::chrono::seconds(2)));
+  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, first_result.get().code);
+  ASSERT_EQ(std::future_status::ready, second_result.wait_for(std::chrono::seconds(2)));
+  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, second_result.get().code);
 }
 
 TEST_F(TestTrajectoryActions, blend_action_preempt_aborts_old_goal)
