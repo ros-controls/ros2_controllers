@@ -94,6 +94,10 @@ tricycle_steering_controller
 *****************************
 * Added drop-in replacement for tricycle_controller (single-drive tricycle). (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
 
+admittance_controller
+*********************
+* Fixed gravity compensation when ``fixed_world_frame`` is tilted relative to ``kinematics.base`` by transposing the base-to-world rotation returned by ``calculate_link_transform()`` so measured wrenches and CoG offsets are transformed into ``fixed_world_frame`` (`#2891 <https://github.com/ros-controls/ros2_controllers/issues/2891>`_).
+
 position_controllers, velocity_controllers, effort_controllers
 **************************************************************
 * ``JointGroupPositionController``, ``JointGroupVelocityController``, and ``JointGroupEffortController`` are removed. (`#1913 <https://github.com/ros-controls/ros2_controllers/pull/1913>`_, `#2016 <https://github.com/ros-controls/ros2_controllers/pull/2016>`_)
