@@ -67,6 +67,7 @@ class TestablePidController : public pid_controller::PidController
   FRIEND_TEST(PidControllerTest, test_save_i_term_off);
   FRIEND_TEST(PidControllerTest, test_activate_set_current_state_as_first_setpoint_true);
   FRIEND_TEST(PidControllerTest, test_activate_set_current_state_as_first_setpoint_false);
+  FRIEND_TEST(PidControllerTest, reference_callback_stores_valid_references);
 
 public:
   controller_interface::CallbackReturn on_configure(
@@ -197,9 +198,10 @@ protected:
   void subscribe_and_get_messages(ControllerStateMsg & msg)
   {
     // create a new subscriber
-    ControllerStateMsg::SharedPtr received_msg;
+    ControllerStateMsg::ConstSharedPtr received_msg;
     rclcpp::Node test_subscription_node("test_subscription_node");
-    auto subs_callback = [&](const ControllerStateMsg::SharedPtr cb_msg) { received_msg = cb_msg; };
+    auto subs_callback = [&](const ControllerStateMsg::ConstSharedPtr cb_msg)
+    { received_msg = cb_msg; };
     auto subscription = test_subscription_node.create_subscription<ControllerStateMsg>(
       "/test_pid_controller/controller_state", 10, subs_callback);
     rclcpp::executors::SingleThreadedExecutor executor;
