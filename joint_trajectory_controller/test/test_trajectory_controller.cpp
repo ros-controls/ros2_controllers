@@ -2252,8 +2252,10 @@ TEST_P(TrajectoryControllerTestParameterized, blend_omitted_joint_outlasts_short
 {
   rclcpp::Parameter partial_joints_parameters("allow_partial_joints_goal", true);
   rclcpp::Parameter blending_parameters("allow_trajectory_replacement", true);
+  rclcpp::Parameter follow_parameters("omitted_joints_follow_active_trajectory", true);
   rclcpp::executors::SingleThreadedExecutor executor;
-  SetUpAndActivateTrajectoryController(executor, {partial_joints_parameters, blending_parameters});
+  SetUpAndActivateTrajectoryController(
+    executor, {partial_joints_parameters, blending_parameters, follow_parameters});
 
   const rclcpp::Time start_time = traj_controller_->get_node()->now();
 
@@ -2312,8 +2314,10 @@ TEST_P(TrajectoryControllerTestParameterized, blend_omitted_joint_during_new_tra
 {
   rclcpp::Parameter partial_joints_parameters("allow_partial_joints_goal", true);
   rclcpp::Parameter blending_parameters("allow_trajectory_replacement", true);
+  rclcpp::Parameter follow_parameters("omitted_joints_follow_active_trajectory", true);
   rclcpp::executors::SingleThreadedExecutor executor;
-  SetUpAndActivateTrajectoryController(executor, {partial_joints_parameters, blending_parameters});
+  SetUpAndActivateTrajectoryController(
+    executor, {partial_joints_parameters, blending_parameters, follow_parameters});
 
   const rclcpp::Time start_time = traj_controller_->get_node()->now();
 
@@ -2339,6 +2343,113 @@ TEST_P(TrajectoryControllerTestParameterized, blend_omitted_joint_during_new_tra
 
   EXPECT_GT(omitted_second, omitted_first + 0.5)
     << "omitted joint froze during the new trajectory's execution window";
+}
+
+TEST_P(TrajectoryControllerTestParameterized, blend_omitted_joint_holds_at_handoff_by_default)
+{
+  rclcpp::Parameter partial_joints_parameters("allow_partial_joints_goal", true);
+  rclcpp::Parameter blending_parameters("allow_trajectory_replacement", true);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  SetUpAndActivateTrajectoryController(executor, {partial_joints_parameters, blending_parameters});
+
+  const rclcpp::Time start_time = traj_controller_->get_node()->now();
+
+  // joint3 ramps linearly 3.1→13.1 over 0-1.5 s, then on to 23.1 at 3.0 s
+  std::vector<std::vector<double>> old_traj{{{1.1, 2.1, 13.1}, {1.1, 2.1, 23.1}}};
+  publish(rclcpp::Duration::from_seconds(1.5), old_traj, rclcpp::Time());
+  traj_controller_->wait_for_trajectory(executor);
+  auto t = updateControllerAsync(rclcpp::Duration::from_seconds(0.3), start_time);
+
+  // partial traj (joints 0,1) hands off at 0.7 s and ends at 1.2 s, long before the old one
+  std::vector<std::vector<double>> new_traj{{{-3.0, -3.0}}};
+  publish(
+    rclcpp::Duration::from_seconds(0.5), new_traj,
+    start_time + rclcpp::Duration::from_seconds(0.7));
+  traj_controller_->wait_for_trajectory(executor);
+
+  t = updateControllerAsync(rclcpp::Duration::from_seconds(0.6), t);
+  const double during = traj_controller_->get_state_reference().positions[2];
+  t = updateControllerAsync(rclcpp::Duration::from_seconds(1.0), t);
+  const double after = traj_controller_->get_state_reference().positions[2];
+
+  EXPECT_NEAR(3.1 + 10.0 * 0.7 / 1.5, during, 0.05)
+    << "omitted joint is not held where the old trajectory was at the handoff";
+  EXPECT_NEAR(during, after, COMMON_THRESHOLD)
+    << "omitted joint resumed the old trajectory after the new one ended";
+}
+
+TEST_F(TrajectoryControllerTest, blend_immediate_partial_goal_holds_omitted_joint_by_default)
+{
+  rclcpp::executors::SingleThreadedExecutor executor;
+  SetUpAndActivateTrajectoryController(
+    executor, {rclcpp::Parameter("allow_trajectory_replacement", true),
+               rclcpp::Parameter("allow_partial_joints_goal", true)});
+
+  const rclcpp::Time start_time = traj_controller_->get_node()->now();
+
+  std::vector<std::vector<double>> old_traj{{{5.0, 5.0, 5.0}, {50.0, 50.0, 50.0}}};
+  publish(rclcpp::Duration::from_seconds(1.0), old_traj, rclcpp::Time());
+  traj_controller_->wait_for_trajectory(executor);
+  auto t = updateControllerAsync(rclcpp::Duration::from_seconds(0.3), start_time);
+  const double at_arrival = traj_controller_->get_state_reference().positions[2];
+
+  std::vector<std::vector<double>> new_traj{{{-5.0, -5.0}}};
+  publish(rclcpp::Duration::from_seconds(1.0), new_traj, rclcpp::Time());
+  traj_controller_->wait_for_trajectory(executor);
+  t = updateControllerAsync(rclcpp::Duration::from_seconds(0.5), t);
+  EXPECT_GT(traj_controller_->get_blend_prefix_size(), 0u)
+    << "the partial goal took the legacy path, so this test does not cover the blend";
+  const double during = traj_controller_->get_state_reference().positions[2];
+  // past the end of both trajectories
+  updateControllerAsync(rclcpp::Duration::from_seconds(1.5), t);
+  const double after = traj_controller_->get_state_reference().positions[2];
+
+  EXPECT_NEAR(at_arrival, during, COMMON_THRESHOLD);
+  EXPECT_NEAR(at_arrival, after, COMMON_THRESHOLD);
+}
+
+// With velocity waypoints, the segment into the first new waypoint is a cubic from the bridge's
+// (p, v) to the held (p, 0), so a moving omitted joint overshoots by 4/27 * v * T, then holds.
+TEST_F(TrajectoryControllerTest, blend_omitted_joint_settles_into_hold_with_velocity_waypoints)
+{
+  rclcpp::executors::SingleThreadedExecutor executor;
+  SetUpAndActivateTrajectoryController(
+    executor, {rclcpp::Parameter("allow_trajectory_replacement", true),
+               rclcpp::Parameter("allow_partial_joints_goal", true)});
+
+  const rclcpp::Time start_time = traj_controller_->get_node()->now();
+
+  // joint3 ramps linearly 3.1→13.1 over 0-1.5 s
+  const double v = 10.0 / 1.5;
+  std::vector<std::vector<double>> old_traj{{{1.1, 2.1, 13.1}, {1.1, 2.1, 23.1}}};
+  publish(rclcpp::Duration::from_seconds(1.5), old_traj, rclcpp::Time());
+  traj_controller_->wait_for_trajectory(executor);
+  auto t = updateControllerAsync(rclcpp::Duration::from_seconds(0.3), start_time);
+
+  // hands off at 0.7 s, first new waypoint at 1.7 s
+  std::vector<std::vector<double>> new_traj{{{-3.0, -3.0}, {-4.0, -4.0}}};
+  std::vector<std::vector<double>> new_vel{{{-0.5, -0.5}, {0.0, 0.0}}};
+  publish(
+    rclcpp::Duration::from_seconds(1.0), new_traj, start_time + rclcpp::Duration::from_seconds(0.7),
+    {}, new_vel);
+  traj_controller_->wait_for_trajectory(executor);
+
+  // step cycle by cycle to catch the peak
+  const auto dt = rclcpp::Duration::from_seconds(0.01);
+  double peak = -std::numeric_limits<double>::max();
+  for (; t <= start_time + rclcpp::Duration::from_seconds(1.7); t += dt)
+  {
+    traj_controller_->update(t, dt);
+    mirrorCommandToStateIfNotSeparate();
+    peak = std::max(peak, traj_controller_->get_state_reference().positions[2]);
+  }
+  const double at_first_waypoint = traj_controller_->get_state_reference().positions[2];
+  updateControllerAsync(rclcpp::Duration::from_seconds(1.5), t);
+
+  const double hold = 3.1 + v * 0.7;
+  EXPECT_NEAR(hold + 4.0 / 27.0 * v * 1.0, peak, 0.01);
+  EXPECT_NEAR(hold, at_first_waypoint, COMMON_THRESHOLD);
+  EXPECT_NEAR(hold, traj_controller_->get_state_reference().positions[2], COMMON_THRESHOLD);
 }
 
 TEST_F(TrajectoryControllerTest, blend_no_active_trajectory_falls_back_to_legacy)
@@ -2448,7 +2559,8 @@ TEST_F(TrajectoryControllerTest, blend_partial_goal_outlasting_old_trajectory)
   rclcpp::executors::SingleThreadedExecutor executor;
   SetUpAndActivateTrajectoryController(
     executor, {rclcpp::Parameter("allow_trajectory_replacement", true),
-               rclcpp::Parameter("allow_partial_joints_goal", true)});
+               rclcpp::Parameter("allow_partial_joints_goal", true),
+               rclcpp::Parameter("omitted_joints_follow_active_trajectory", true)});
 
   const rclcpp::Time start_time = traj_controller_->get_node()->now();
 
