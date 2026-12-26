@@ -138,6 +138,11 @@ protected:
    */
   void publish(double linear, double angular)
   {
+    publish(linear, angular, pub_node->get_clock()->now());
+  }
+
+  void publish(double linear, double angular, const rclcpp::Time & stamp)
+  {
     int wait_count = 0;
     auto topic = velocity_publisher->get_topic_name();
     while (pub_node->count_subscribers(topic) == 0)
@@ -152,7 +157,7 @@ protected:
     }
 
     geometry_msgs::msg::TwistStamped velocity_message;
-    velocity_message.header.stamp = pub_node->get_clock()->now();
+    velocity_message.header.stamp = stamp;
     velocity_message.twist.linear.x = linear;
     velocity_message.twist.angular.z = angular;
     velocity_publisher->publish(velocity_message);
@@ -526,6 +531,31 @@ TEST_F(TestTricycleController, correct_initialization_using_parameters)
   state = controller_->configure();
   ASSERT_EQ(State::PRIMARY_STATE_INACTIVE, state.id());
   executor.cancel();
+}
+
+TEST_F(TestTricycleController, command_with_zero_timestamp_gets_current_time)
+{
+  ASSERT_EQ(
+    InitController(
+      traction_joint_name, steering_joint_name,
+      {rclcpp::Parameter("wheelbase", 0.4), rclcpp::Parameter("wheel_radius", 1.0)}),
+    controller_interface::return_type::OK);
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+  ASSERT_EQ(State::PRIMARY_STATE_INACTIVE, controller_->configure().id());
+  assignResources();
+  ASSERT_EQ(State::PRIMARY_STATE_ACTIVE, controller_->get_node()->activate().id());
+
+  const auto before = controller_->get_node()->get_clock()->now();
+  publish(1.0, 0.5, rclcpp::Time(0, 0, RCL_ROS_TIME));
+  controller_->wait_for_twist(executor);
+
+  const auto command = controller_->getLastReceivedTwist();
+  ASSERT_NE(command, nullptr);
+  EXPECT_GE(rclcpp::Time(command->header.stamp, RCL_ROS_TIME), before);
+  EXPECT_EQ(command->twist.linear.x, 1.0);
+  EXPECT_EQ(command->twist.angular.z, 0.5);
 }
 
 TEST_F(TestTricycleController, odometry_reset_service)

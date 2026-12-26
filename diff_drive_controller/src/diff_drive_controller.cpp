@@ -438,29 +438,36 @@ controller_interface::CallbackReturn DiffDriveController::on_configure(
   // initialize command subscriber
   velocity_command_subscriber_ = get_node()->create_subscription<TwistStamped>(
     DEFAULT_COMMAND_TOPIC, rclcpp::SystemDefaultsQoS(),
-    [this](const std::shared_ptr<TwistStamped> msg) -> void
+    [this](const TwistStamped::ConstSharedPtr msg) -> void
     {
       if (!subscriber_is_active_)
       {
         RCLCPP_WARN(get_node()->get_logger(), "Can't accept new commands. subscriber is inactive");
         return;
       }
+      // copy only accepted commands, with the effective timestamp
+      rclcpp::Time stamp = msg->header.stamp;
       if ((msg->header.stamp.sec == 0) && (msg->header.stamp.nanosec == 0))
       {
         RCLCPP_WARN_ONCE(
           get_node()->get_logger(),
           "Received TwistStamped with zero timestamp, setting it to current "
           "time, this message will only be shown once");
-        msg->header.stamp = get_node()->now();
+        stamp = get_node()->now();
       }
 
-      const auto current_time_diff = get_node()->now() - msg->header.stamp;
+      const auto current_time_diff = get_node()->now() - stamp;
 
       if (
         cmd_vel_timeout_ == rclcpp::Duration::from_seconds(0.0) ||
         current_time_diff < cmd_vel_timeout_)
       {
-        received_velocity_msg_.set(*msg);
+        received_velocity_msg_.set(
+          [&msg, &stamp](TwistStamped & stored)
+          {
+            stored = *msg;
+            stored.header.stamp = stamp;
+          });
       }
       else
       {
@@ -468,8 +475,7 @@ controller_interface::CallbackReturn DiffDriveController::on_configure(
           get_node()->get_logger(),
           "Ignoring the received message (timestamp %.10f) because it is older than "
           "the current time by %.10f seconds, which exceeds the allowed timeout (%.4f)",
-          rclcpp::Time(msg->header.stamp).seconds(), current_time_diff.seconds(),
-          cmd_vel_timeout_.seconds());
+          stamp.seconds(), current_time_diff.seconds(), cmd_vel_timeout_.seconds());
       }
     });
 
