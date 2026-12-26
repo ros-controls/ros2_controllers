@@ -2042,6 +2042,17 @@ bool JointTrajectoryController::validate_trajectory_msg(
   // CHECK: if trajectory ends with non-zero velocity (when option is disabled)
   if (!params_.allow_nonzero_velocity_at_trajectory_end)
   {
+    if (
+      !trajectory.points.back().velocities.empty() &&
+      trajectory.points.back().velocities.size() != trajectory.joint_names.size())
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "Mismatch between joint_names size (%zu) and velocities (%zu) at point #%zu.",
+        trajectory.joint_names.size(), trajectory.points.back().velocities.size(),
+        trajectory.points.size() - 1);
+      return false;
+    }
     for (size_t i = 0; i < trajectory.points.back().velocities.size(); ++i)
     {
       if (fabs(trajectory.points.back().velocities.at(i)) > std::numeric_limits<float>::epsilon())
