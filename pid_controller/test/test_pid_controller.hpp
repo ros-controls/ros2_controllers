@@ -154,8 +154,7 @@ public:
 
 protected:
   void SetUpController(
-    const std::string controller_name = "test_pid_controller",
-    bool assign_state_interfaces = true)
+    const std::string controller_name = "test_pid_controller", bool assign_state_interfaces = true)
   {
     command_publisher_ = command_publisher_node_->create_publisher<ControllerCommandMsg>(
       "/" + controller_name + "/reference", rclcpp::SystemDefaultsQoS());
