@@ -274,8 +274,6 @@ TEST_F(TestTricycleController, configure_succeeds_when_joints_are_specified)
   EXPECT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
 }
 
-<<<<<<< HEAD
-=======
 TEST_F(TestTricycleController, configure_cleanup_configure_same_interfaces)
 {
   ASSERT_EQ(InitController(), controller_interface::return_type::OK);
@@ -292,25 +290,6 @@ TEST_F(TestTricycleController, configure_cleanup_configure_same_interfaces)
   EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
 }
 
-TEST_F(TestTricycleController, configure_warns_about_deprecation)
-{
-  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
-
-  logged_warnings.clear();
-  const auto previous_handler = rcutils_logging_get_output_handler();
-  rcutils_logging_set_output_handler(record_warnings);
-  const auto ret = controller_->on_configure(rclcpp_lifecycle::State());
-  rcutils_logging_set_output_handler(previous_handler);
-
-  ASSERT_EQ(ret, CallbackReturn::SUCCESS);
-  EXPECT_THAT(
-    logged_warnings,
-    testing::Contains(
-      testing::AllOf(
-        testing::HasSubstr("deprecated"), testing::HasSubstr("tricycle_steering_controller"))));
-}
-
->>>>>>> edbbba1 (Add configure → cleanup → configure tests to all controllers (#2841))
 TEST_F(TestTricycleController, activate_fails_without_resources_assigned)
 {
   ASSERT_EQ(InitController(), controller_interface::return_type::OK);

@@ -339,31 +339,6 @@ TEST_F(
   EXPECT_EQ(cmd_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
 }
 
-<<<<<<< HEAD
-TEST_F(TestDiffDriveController, configure_succeeds_tf_test_prefix_false_no_namespace)
-{
-  std::string odom_id = "odom";
-  std::string base_link_id = "base_link";
-  std::string frame_prefix = "test_prefix";
-
-  ASSERT_EQ(
-    InitController(
-      left_wheel_names, right_wheel_names,
-      {rclcpp::Parameter("tf_frame_prefix_enable", rclcpp::ParameterValue(false)),
-       rclcpp::Parameter("tf_frame_prefix", rclcpp::ParameterValue(frame_prefix)),
-       rclcpp::Parameter("odom_frame_id", rclcpp::ParameterValue(odom_id)),
-       rclcpp::Parameter("base_frame_id", rclcpp::ParameterValue(base_link_id))}),
-    controller_interface::return_type::OK);
-
-  ASSERT_TRUE(configure_succeeds(controller_));
-
-  /* tf_frame_prefix_enable is false so no modifications to the frame id's */
-  ASSERT_EQ(controller_->odometry_message_.header.frame_id, odom_id);
-  ASSERT_EQ(controller_->odometry_message_.child_frame_id, base_link_id);
-}
-
-TEST_F(TestDiffDriveController, configure_succeeds_tf_test_prefix_true_no_namespace)
-=======
 TEST_F(TestDiffDriveController, configure_cleanup_configure_same_interfaces)
 {
   ASSERT_EQ(InitController(), controller_interface::return_type::OK);
@@ -393,8 +368,29 @@ TEST_F(TestDiffDriveController, configure_cleanup_configure_same_interfaces)
   EXPECT_EQ(get_names(controller_->export_reference_interfaces()), ref_if_names);
 }
 
-TEST_F(TestDiffDriveController, configure_succeeds_tf_prefix_no_namespace)
->>>>>>> edbbba1 (Add configure → cleanup → configure tests to all controllers (#2841))
+TEST_F(TestDiffDriveController, configure_succeeds_tf_test_prefix_false_no_namespace)
+{
+  std::string odom_id = "odom";
+  std::string base_link_id = "base_link";
+  std::string frame_prefix = "test_prefix";
+
+  ASSERT_EQ(
+    InitController(
+      left_wheel_names, right_wheel_names,
+      {rclcpp::Parameter("tf_frame_prefix_enable", rclcpp::ParameterValue(false)),
+       rclcpp::Parameter("tf_frame_prefix", rclcpp::ParameterValue(frame_prefix)),
+       rclcpp::Parameter("odom_frame_id", rclcpp::ParameterValue(odom_id)),
+       rclcpp::Parameter("base_frame_id", rclcpp::ParameterValue(base_link_id))}),
+    controller_interface::return_type::OK);
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+
+  /* tf_frame_prefix_enable is false so no modifications to the frame id's */
+  ASSERT_EQ(controller_->odometry_message_.header.frame_id, odom_id);
+  ASSERT_EQ(controller_->odometry_message_.child_frame_id, base_link_id);
+}
+
+TEST_F(TestDiffDriveController, configure_succeeds_tf_test_prefix_true_no_namespace)
 {
   std::string odom_id = "odom";
   std::string base_link_id = "base_link";

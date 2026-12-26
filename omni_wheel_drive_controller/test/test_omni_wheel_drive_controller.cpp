@@ -93,34 +93,6 @@ TEST_F(OmniWheelDriveControllerTest, when_controller_configured_expect_properly_
   }
 }
 
-<<<<<<< HEAD
-TEST_F(OmniWheelDriveControllerTest, configure_succeeds_tf_test_prefix_false_no_namespace)
-{
-  std::string odom_id = "odom";
-  std::string base_link_id = "base_link";
-  std::string frame_prefix = "test_prefix";
-
-  ASSERT_EQ(
-    InitController(
-      wheel_names_, 0.0,
-      {rclcpp::Parameter("tf_frame_prefix_enable", rclcpp::ParameterValue(false)),
-       rclcpp::Parameter("tf_frame_prefix", rclcpp::ParameterValue(frame_prefix)),
-       rclcpp::Parameter("odom_frame_id", rclcpp::ParameterValue(odom_id)),
-       rclcpp::Parameter("base_frame_id", rclcpp::ParameterValue(base_link_id))}),
-    controller_interface::return_type::OK);
-
-  EXPECT_TRUE(configure_succeeds(controller_));
-
-  nav_msgs::msg::Odometry odometry_message = controller_->odometry_message_;
-  std::string test_odom_frame_id = odometry_message.header.frame_id;
-  std::string test_base_frame_id = odometry_message.child_frame_id;
-  /* tf_frame_prefix_enable is false so no modifications to the frame id's */
-  ASSERT_EQ(test_odom_frame_id, odom_id);
-  ASSERT_EQ(test_base_frame_id, base_link_id);
-}
-
-TEST_F(OmniWheelDriveControllerTest, configure_succeeds_tf_test_prefix_true_no_namespace)
-=======
 TEST_F(OmniWheelDriveControllerTest, configure_cleanup_configure_same_interfaces)
 {
   ASSERT_EQ(InitController(), controller_interface::return_type::OK);
@@ -150,8 +122,32 @@ TEST_F(OmniWheelDriveControllerTest, configure_cleanup_configure_same_interfaces
   EXPECT_EQ(get_names(controller_->export_reference_interfaces()), ref_if_names);
 }
 
-TEST_F(OmniWheelDriveControllerTest, configure_succeeds_tf_prefix_no_namespace)
->>>>>>> edbbba1 (Add configure → cleanup → configure tests to all controllers (#2841))
+TEST_F(OmniWheelDriveControllerTest, configure_succeeds_tf_test_prefix_false_no_namespace)
+{
+  std::string odom_id = "odom";
+  std::string base_link_id = "base_link";
+  std::string frame_prefix = "test_prefix";
+
+  ASSERT_EQ(
+    InitController(
+      wheel_names_, 0.0,
+      {rclcpp::Parameter("tf_frame_prefix_enable", rclcpp::ParameterValue(false)),
+       rclcpp::Parameter("tf_frame_prefix", rclcpp::ParameterValue(frame_prefix)),
+       rclcpp::Parameter("odom_frame_id", rclcpp::ParameterValue(odom_id)),
+       rclcpp::Parameter("base_frame_id", rclcpp::ParameterValue(base_link_id))}),
+    controller_interface::return_type::OK);
+
+  EXPECT_TRUE(configure_succeeds(controller_));
+
+  nav_msgs::msg::Odometry odometry_message = controller_->odometry_message_;
+  std::string test_odom_frame_id = odometry_message.header.frame_id;
+  std::string test_base_frame_id = odometry_message.child_frame_id;
+  /* tf_frame_prefix_enable is false so no modifications to the frame id's */
+  ASSERT_EQ(test_odom_frame_id, odom_id);
+  ASSERT_EQ(test_base_frame_id, base_link_id);
+}
+
+TEST_F(OmniWheelDriveControllerTest, configure_succeeds_tf_test_prefix_true_no_namespace)
 {
   std::string odom_id = "odom";
   std::string base_link_id = "base_link";

@@ -135,9 +135,6 @@ TEST_F(MecanumDriveControllerTest, when_controller_configured_expect_properly_ex
   }
 }
 
-<<<<<<< HEAD
-TEST_F(MecanumDriveControllerTest, configure_succeeds_tf_test_prefix_false_no_namespace)
-=======
 TEST_F(MecanumDriveControllerTest, configure_cleanup_configure_same_interfaces)
 {
   SetUpController();
@@ -167,8 +164,7 @@ TEST_F(MecanumDriveControllerTest, configure_cleanup_configure_same_interfaces)
   EXPECT_EQ(get_names(controller_->export_reference_interfaces()), ref_if_names);
 }
 
-TEST_F(MecanumDriveControllerTest, configure_succeeds_tf_prefix_false_covariance_test)
->>>>>>> edbbba1 (Add configure → cleanup → configure tests to all controllers (#2841))
+TEST_F(MecanumDriveControllerTest, configure_succeeds_tf_test_prefix_false_no_namespace)
 {
   std::string odom_id = "odom";
   std::string base_link_id = "base_link";
