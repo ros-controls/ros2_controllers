@@ -194,9 +194,9 @@ void StateInterfacesBroadcasterTest::activate_and_get_state_message(
 
   ASSERT_TRUE(activate_succeeds(state_broadcaster_));
 
-  control_msgs::msg::Float64Values::SharedPtr received_msg;
+  control_msgs::msg::Float64Values::ConstSharedPtr received_msg;
   rclcpp::Node test_node("test_node");
-  auto subs_callback = [&](const control_msgs::msg::Float64Values::SharedPtr cb_msg)
+  auto subs_callback = [&](const control_msgs::msg::Float64Values::ConstSharedPtr cb_msg)
   { received_msg = cb_msg; };
   auto subscription =
     test_node.create_subscription<control_msgs::msg::Float64Values>(topic, 10, subs_callback);
