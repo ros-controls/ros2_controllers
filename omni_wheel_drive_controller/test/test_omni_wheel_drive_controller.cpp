@@ -427,9 +427,9 @@ TEST_F(OmniWheelDriveControllerTest, chainable_controller_chained_mode)
   }
 
   // Imitate preceding controllers by setting ordered_exported_reference_interfaces_
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(1.0);
-  controller_->ordered_exported_reference_interfaces_[1]->set_value(1.0);
-  controller_->ordered_exported_reference_interfaces_[2]->set_value(1.0);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(1.0));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(1.0));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[2]->set_value(1.0));
 
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),

@@ -661,7 +661,7 @@ TEST_F(GpioCommandControllerTestSuite, ControllerShouldPublishGpioStatesWithCurr
 
   auto subscription = node->create_subscription<StateType>(
     std::string(controller_->get_node()->get_name()) + "/gpio_states", 10,
-    [&](const StateType::SharedPtr) {});
+    [&](const StateType::ConstSharedPtr) {});
 
   stop_test_when_message_cannot_be_published(wait_for_subscription(subscription));
 
@@ -708,7 +708,7 @@ TEST_F(
 
   auto subscription = node->create_subscription<StateType>(
     std::string(controller_->get_node()->get_name()) + "/gpio_states", 10,
-    [&](const StateType::SharedPtr) {});
+    [&](const StateType::ConstSharedPtr) {});
 
   stop_test_when_message_cannot_be_published(wait_for_subscription(subscription));
 
@@ -745,7 +745,7 @@ TEST_F(
 
   auto subscription = node->create_subscription<StateType>(
     std::string(controller_->get_node()->get_name()) + "/gpio_states", 10,
-    [&](const StateType::SharedPtr) {});
+    [&](const StateType::ConstSharedPtr) {});
 
   stop_test_when_message_cannot_be_published(wait_for_subscription(subscription));
 
