@@ -109,9 +109,8 @@ protected:
   // internal methods
   controller_interface::CallbackReturn configure_parameters();
 
-private:
   // callback for topic interface
-  void reference_callback(const std::shared_ptr<ControllerReferenceMsg> msg);
+  void reference_callback(const std::shared_ptr<const ControllerReferenceMsg> msg);
 };
 
 }  // namespace pid_controller

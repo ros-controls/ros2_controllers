@@ -91,7 +91,7 @@ public:
     rclcpp::Node test_subscription_node("test_subscription_node");
     auto subscription = test_subscription_node.create_subscription<sensor_msgs::msg::MagneticField>(
       "/test_magnetometer_broadcaster/magnetic_field", 10,
-      [](const sensor_msgs::msg::MagneticField::SharedPtr) {});
+      [](const sensor_msgs::msg::MagneticField::ConstSharedPtr) {});
     broadcaster->update(rclcpp::Time{}, rclcpp::Duration::from_seconds(0));
     wait_for(subscription);
 

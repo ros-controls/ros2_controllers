@@ -157,7 +157,7 @@ protected:
 
 private:
   // callback for topic interface
-  void reference_callback(const std::shared_ptr<ControllerReferenceMsg> msg);
+  void reference_callback(const std::shared_ptr<const ControllerReferenceMsg> msg);
 
   double velocity_in_center_frame_linear_x_;   // [m/s]
   double velocity_in_center_frame_linear_y_;   // [m/s]
