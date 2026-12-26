@@ -17,6 +17,8 @@
 
 #include "test_pid_controller.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
@@ -445,6 +447,67 @@ TEST_F(PidControllerTest, subscribe_and_get_messages_success)
     EXPECT_TRUE(std::isfinite(msg.dof_states[i].reference));
     ASSERT_EQ(msg.dof_states[i].output, controller_->command_interfaces_[i].get_optional().value());
   }
+}
+
+TEST_F(PidControllerTest, reference_callback_stores_valid_references)
+{
+  SetUpController();
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto n = dof_names_.size();
+  const auto get_stored = [&]() { return controller_->input_ref_.try_get().value(); };
+
+  // named reference: stored with the configured names, values_dot padded with NaN
+  auto named = std::make_shared<ControllerCommandMsg>();
+  named->dof_names = dof_names_;
+  named->values.assign(n, 1.5);
+  controller_->reference_callback(named);
+  auto stored = get_stored();
+  EXPECT_EQ(stored.dof_names, dof_names_);
+  EXPECT_EQ(stored.values, named->values);
+  ASSERT_EQ(stored.values_dot.size(), n);
+  EXPECT_TRUE(
+    std::all_of(
+      stored.values_dot.begin(), stored.values_dot.end(), [](double v) { return std::isnan(v); }));
+
+  // named reference with too many derivatives: values_dot is truncated to the number of DoFs
+  auto oversized = std::make_shared<ControllerCommandMsg>();
+  oversized->dof_names = dof_names_;
+  oversized->values.assign(n, 4.5);
+  oversized->values_dot.assign(n + 2, 0.25);
+  controller_->reference_callback(oversized);
+  stored = get_stored();
+  EXPECT_EQ(stored.dof_names, dof_names_);
+  EXPECT_EQ(stored.values, oversized->values);
+  EXPECT_EQ(stored.values_dot, std::vector<double>(n, 0.25));
+
+  // reference without names: the configured names are filled in
+  auto unnamed = std::make_shared<ControllerCommandMsg>();
+  unnamed->values.assign(n, 2.5);
+  unnamed->values_dot.assign(n, 0.5);
+  controller_->reference_callback(unnamed);
+  stored = get_stored();
+  EXPECT_EQ(stored.dof_names, dof_names_);
+  EXPECT_EQ(stored.values, unnamed->values);
+  EXPECT_EQ(stored.values_dot, unnamed->values_dot);
+
+  // reference without names and derivatives: values_dot is padded with NaN as well, because the
+  // update loop reads one derivative per DoF when two reference interfaces are configured
+  auto unnamed_no_dot = std::make_shared<ControllerCommandMsg>();
+  unnamed_no_dot->values.assign(n, 2.5);
+  controller_->reference_callback(unnamed_no_dot);
+  stored = get_stored();
+  EXPECT_EQ(stored.dof_names, dof_names_);
+  EXPECT_EQ(stored.values, unnamed_no_dot->values);
+  ASSERT_EQ(stored.values_dot.size(), n);
+  EXPECT_TRUE(
+    std::all_of(
+      stored.values_dot.begin(), stored.values_dot.end(), [](double v) { return std::isnan(v); }));
+
+  // wrong size: rejected, previous reference is kept
+  auto invalid = std::make_shared<ControllerCommandMsg>();
+  invalid->values.assign(n + 1, 3.5);
+  controller_->reference_callback(invalid);
+  EXPECT_EQ(get_stored().values, unnamed->values);
 }
 
 TEST_F(PidControllerTest, receive_message_and_publish_updated_status)

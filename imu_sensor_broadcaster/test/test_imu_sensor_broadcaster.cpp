@@ -117,9 +117,9 @@ void IMUSensorBroadcasterTest::SetUpIMUBroadcaster(
 void IMUSensorBroadcasterTest::subscribe_and_get_message(sensor_msgs::msg::Imu & imu_msg)
 {
   // create a new subscriber
-  sensor_msgs::msg::Imu::SharedPtr received_msg;
+  sensor_msgs::msg::Imu::ConstSharedPtr received_msg;
   rclcpp::Node test_subscription_node("test_subscription_node");
-  auto subs_callback = [&](const sensor_msgs::msg::Imu::SharedPtr msg) { received_msg = msg; };
+  auto subs_callback = [&](const sensor_msgs::msg::Imu::ConstSharedPtr msg) { received_msg = msg; };
   auto subscription = test_subscription_node.create_subscription<sensor_msgs::msg::Imu>(
     "/test_imu_sensor_broadcaster/imu", 10, subs_callback);
   rclcpp::executors::SingleThreadedExecutor executor;
