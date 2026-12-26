@@ -248,20 +248,21 @@ public:
   std::unique_ptr<rclcpp::Node> node;
 };
 
-TEST_F(GpioCommandControllerTestSuite, WhenNoParametersAreSetInitShouldFail)
+TEST_F(GpioCommandControllerTestSuite, WhenNoParametersAreSetConfigureShouldFail)
 {
   const auto result = controller_->init(create_ctrl_params(
     controller_->define_custom_node_options(), ros2_control_test_assets::minimal_robot_urdf));
-  ASSERT_EQ(result, controller_interface::return_type::ERROR);
+  ASSERT_EQ(result, controller_interface::return_type::OK);
+  ASSERT_FALSE(configure_succeeds(controller_));
 }
 
-TEST_F(GpioCommandControllerTestSuite, WhenGpiosParameterIsEmptyInitShouldFail)
+TEST_F(GpioCommandControllerTestSuite, WhenGpiosParameterIsEmptyConfigureShouldFail)
 {
   const auto node_options =
     create_node_options_with_overriden_parameters({{"gpios", std::vector<std::string>{}}});
   const auto result = controller_->init(create_ctrl_params(node_options));
-
-  ASSERT_EQ(result, controller_interface::return_type::ERROR);
+  ASSERT_EQ(result, controller_interface::return_type::OK);
+  ASSERT_FALSE(configure_succeeds(controller_));
 }
 
 TEST_F(GpioCommandControllerTestSuite, WhenInterfacesParameterForGpioIsEmptyInitShouldNotFail)
