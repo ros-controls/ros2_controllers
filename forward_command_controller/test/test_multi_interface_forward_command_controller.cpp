@@ -158,6 +158,7 @@ TEST_F(MultiInterfaceForwardCommandControllerTest, ConfigureParamsSuccess)
   ASSERT_THAT(state_if_conf.names, IsEmpty());
 }
 
+<<<<<<< HEAD
 TEST_F(MultiInterfaceForwardCommandControllerTest, ActivateWithWrongJointsNamesFails)
 {
   SetUpController();
@@ -190,6 +191,22 @@ TEST_F(MultiInterfaceForwardCommandControllerTest, ActivateWithWrongInterfaceNam
   ASSERT_EQ(
     controller_->on_activate(rclcpp_lifecycle::State()),
     controller_interface::CallbackReturn::ERROR);
+=======
+TEST_F(MultiInterfaceForwardCommandControllerTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpController(
+    false, {rclcpp::Parameter("joint", "joint1"),
+            rclcpp::Parameter(
+              "interface_names", std::vector<std::string>{"position", "velocity", "effort"})});
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  ASSERT_THAT(cmd_if_names, SizeIs(3lu));
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+>>>>>>> f68c20d ([MultiInterfaceForwardCommandController] Clear command interfaces on configure (#2839))
 }
 
 TEST_F(MultiInterfaceForwardCommandControllerTest, ActivateSuccess)
