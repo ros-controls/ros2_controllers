@@ -14,6 +14,7 @@
 
 #include "steering_controllers_library/steering_controllers_library.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -32,6 +33,47 @@ namespace
 
 using ControllerTwistReferenceMsg =
   steering_controllers_library::SteeringControllersLibrary::ControllerTwistReferenceMsg;
+
+template <typename Limits>
+double stopping_scale(
+  control_toolbox::RateLimiter<double> & limiter, const Limits & limits, double last, double prior,
+  double dt)
+{
+  double deceleration = last > 0.0 ? limits.max_deceleration : limits.max_deceleration_reverse;
+  if (std::isnan(deceleration) && std::isfinite(limits.max_acceleration))
+  {
+    deceleration = last > 0.0 ? limits.max_acceleration_reverse : limits.max_acceleration;
+    if (last > 0.0 && std::isnan(deceleration))
+    {
+      deceleration = -limits.max_acceleration;
+    }
+  }
+  if (deceleration == 0.0 || dt <= 0.0)
+  {
+    return 0.0;
+  }
+
+  double target = 0.0;
+  limiter.limit(target, last, prior, dt);
+  double scale = target / last;
+  // An explicitly configured deceleration still applies when the limiter's acceleration group
+  // is disabled by an unset max_acceleration.
+  if (std::isfinite(deceleration))
+  {
+    const double min_scale = 1.0 - std::abs(deceleration * dt / last);
+    scale = std::max(scale, min_scale);
+    if (scale >= 1.0 && last == prior)
+    {
+      // A zero jerk limit can otherwise hold the wheels at a steady speed indefinitely.
+      scale = min_scale < 1.0 ? min_scale : 0.0;
+    }
+  }
+  else if (scale >= 1.0 && last == prior)
+  {
+    return 0.0;
+  }
+  return std::isfinite(scale) ? std::clamp(scale, 0.0, 1.0) : 0.0;
+}
 
 // called from RT control loop
 void reset_controller_reference_msg(
@@ -292,6 +334,8 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
     return controller_interface::CallbackReturn::ERROR;
   }
 
+  last_traction_commands_.resize(params_.traction_joints_names.size());
+
   // Reference Subscriber
   ref_timeout_ = rclcpp::Duration::from_seconds(params_.reference_timeout);
   ref_timeout_ns_.store(ref_timeout_.nanoseconds());
@@ -437,10 +481,11 @@ void SteeringControllersLibrary::reference_callback(
   if (ref_timeout == rclcpp::Duration::from_seconds(0) || age_of_last_command <= ref_timeout)
   {
     input_ref_.set(
-      [&msg, &stamp](ControllerTwistReferenceMsg & stored)
+      [this, &msg, &stamp](ControllerTwistReferenceMsg & stored)
       {
         stored = *msg;
         stored.header.stamp = stamp;
+        ++received_reference_sequence_;
       });
   }
   else
@@ -540,6 +585,8 @@ void SteeringControllersLibrary::reset_buffers()
   }
 
   previous_two_commands_ = {};
+  reference_timed_out_ = false;
+  last_command_written_ = false;
 
   reset_controller_reference_msg(current_ref_, get_node());
   // Lifecycle transitions run in the realtime loop, so don't wait for the lock. Only
@@ -592,46 +639,48 @@ controller_interface::return_type SteeringControllersLibrary::update_reference_f
 {
   update_parameters();
 
-  auto current_ref_op = input_ref_.try_get();
-  if (current_ref_op.has_value())
-  {
-    current_ref_ = current_ref_op.value();
-  }
+  input_ref_.try_get(
+    [this](const ControllerTwistReferenceMsg & received)
+    {
+      if (
+        last_reference_sequence_ != received_reference_sequence_ ||
+        received.header.stamp != current_ref_.header.stamp ||
+        received.twist.linear.x != current_ref_.twist.linear.x ||
+        received.twist.angular.z != current_ref_.twist.angular.z)
+      {
+        last_reference_sequence_ = received_reference_sequence_;
+        reference_timed_out_ = false;
+      }
+      current_ref_ = received;
+    });
 
   const auto age_of_last_command = time - current_ref_.header.stamp;
+  const bool single_cycle = ref_timeout_.nanoseconds() == 0;
+  const bool valid_reference =
+    std::isfinite(current_ref_.twist.linear.x) && std::isfinite(current_ref_.twist.angular.z);
+  reference_timed_out_ = valid_reference && (reference_timed_out_ ||
+                                             (!single_cycle && age_of_last_command > ref_timeout_));
 
-  // accept message only if there is no timeout
-  if (age_of_last_command <= ref_timeout_ || ref_timeout_ == rclcpp::Duration::from_seconds(0))
+  if (valid_reference && !reference_timed_out_)
   {
-    if (std::isfinite(current_ref_.twist.linear.x) && std::isfinite(current_ref_.twist.angular.z))
+    std::ignore = ordered_exported_reference_interfaces_[0]->set_value(current_ref_.twist.linear.x);
+    std::ignore =
+      ordered_exported_reference_interfaces_[1]->set_value(current_ref_.twist.angular.z);
+
+    if (single_cycle)
     {
-      std::ignore =
-        ordered_exported_reference_interfaces_[0]->set_value(current_ref_.twist.linear.x);
-      std::ignore =
-        ordered_exported_reference_interfaces_[1]->set_value(current_ref_.twist.angular.z);
-
-      if (ref_timeout_ == rclcpp::Duration::from_seconds(0))
-      {
-        current_ref_.twist.linear.x = std::numeric_limits<double>::quiet_NaN();
-        current_ref_.twist.angular.z = std::numeric_limits<double>::quiet_NaN();
-
-        input_ref_.try_set(current_ref_);
-      }
-    }
-  }
-  else
-  {
-    if (!std::isnan(current_ref_.twist.linear.x) && !std::isnan(current_ref_.twist.angular.z))
-    {
-      std::ignore = ordered_exported_reference_interfaces_[0]->set_value(
-        std::numeric_limits<double>::quiet_NaN());
-      std::ignore = ordered_exported_reference_interfaces_[1]->set_value(
-        std::numeric_limits<double>::quiet_NaN());
-
+      // Invalidate only the consumed receipt. A callback may already have supplied another one.
+      input_ref_.try_set(
+        [this](ControllerTwistReferenceMsg & buffered)
+        {
+          if (last_reference_sequence_ == received_reference_sequence_)
+          {
+            buffered.twist.linear.x = std::numeric_limits<double>::quiet_NaN();
+            buffered.twist.angular.z = std::numeric_limits<double>::quiet_NaN();
+          }
+        });
       current_ref_.twist.linear.x = std::numeric_limits<double>::quiet_NaN();
       current_ref_.twist.angular.z = std::numeric_limits<double>::quiet_NaN();
-
-      input_ref_.try_set(current_ref_);
     }
   }
 
@@ -681,34 +730,50 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   const double ref_linear = ref_0.value_or(std::numeric_limits<double>::quiet_NaN());
   const double ref_angular = ref_1.value_or(std::numeric_limits<double>::quiet_NaN());
 
-  // isfinite: chained references bypass the finite check of the topic callback.
-  const bool has_reference = std::isfinite(ref_linear) && std::isfinite(ref_angular);
+  const bool timed_out = reference_timed_out_ && !is_in_chained_mode();
+  // Chained references bypass the topic callback's finite check.
+  const bool has_reference = !timed_out && std::isfinite(ref_linear) && std::isfinite(ref_angular);
   double linear_command = 0.0;
   double angular_command = 0.0;
+  double traction_scale = 0.0;
+  const auto & last_command = previous_two_commands_.back();
+  const auto & prior_command = previous_two_commands_.front();
 
   if (has_reference)
   {
     linear_command = ref_linear;
     angular_command = ref_angular;
 
-    double & last_linear = previous_two_commands_.back()[0];
-    double & second_to_last_linear = previous_two_commands_.front()[0];
-    double & last_angular = previous_two_commands_.back()[1];
-    double & second_to_last_angular = previous_two_commands_.front()[1];
+    limiter_linear_->limit(linear_command, last_command[0], prior_command[0], period.seconds());
+    limiter_angular_->limit(angular_command, last_command[1], prior_command[1], period.seconds());
+  }
+  else if (timed_out && last_command_written_)
+  {
+    if (last_command_was_turn_in_place_ && last_command[1] != 0.0)
+    {
+      traction_scale = stopping_scale(
+        *limiter_angular_, params_.angular.z, last_command[1], prior_command[1], period.seconds());
+    }
+    else if (last_command[0] != 0.0)
+    {
+      traction_scale = stopping_scale(
+        *limiter_linear_, params_.linear.x, last_command[0], prior_command[0], period.seconds());
+    }
+    linear_command = last_command[0] * traction_scale;
+    angular_command = last_command[1] * traction_scale;
+  }
 
-    limiter_linear_->limit(linear_command, last_linear, second_to_last_linear, period.seconds());
-    limiter_angular_->limit(
-      angular_command, last_angular, second_to_last_angular, period.seconds());
-    previous_two_commands_ = {{previous_two_commands_.back(), {{linear_command, angular_command}}}};
+  if (has_reference || traction_scale > 0.0)
+  {
+    previous_two_commands_ = {{last_command, {{linear_command, angular_command}}}};
   }
   else
   {
-    // A reference gap stops the robot at once: clear both samples so the next reference ramps up
-    // from rest. A stale sample would make the jerk limiter extrapolate the stop into reverse.
+    // An immediate stop or a completed ramp leaves the jerk limiter at rest.
     previous_two_commands_ = {};
   }
 
-  // store limited command for open loop odometry (zero if there is no valid reference)
+  // Store the limited command for open-loop odometry, including the timeout ramp.
   last_linear_velocity_ = linear_command;
   last_angular_velocity_ = angular_command;
 
@@ -737,11 +802,21 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
       linear_command, angular_command, params_.open_loop,
       params_.reduce_wheel_speed_until_steering_reached);
 
+    last_command_written_ = true;
+    last_command_was_turn_in_place_ =
+      odometry_.get_odometry_type() == steering_kinematics::TRICYCLE_CONFIG &&
+      odometry_.get_tricycle_nr_traction_wheels() == 1 &&
+      steering_kinematics::is_close_to_zero(linear_command) &&
+      !steering_kinematics::is_close_to_zero(angular_command);
+
     for (size_t i = 0; i < params_.traction_joints_names.size(); i++)
     {
       const auto & value = traction_commands[i];
 
-      if (!command_interfaces_[i].set_value(value))
+      const bool written = command_interfaces_[i].set_value(value);
+      last_command_written_ &= written && std::isfinite(value);
+      last_traction_commands_[i] = value;
+      if (!written)
       {
         RCLCPP_WARN(logger, "Unable to set traction command at index %zu: value = %f", i, value);
       }
@@ -750,7 +825,10 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
     {
       const auto & value = steering_commands[i];
 
-      if (!command_interfaces_[i + params_.traction_joints_names.size()].set_value(value))
+      const bool written =
+        command_interfaces_[i + params_.traction_joints_names.size()].set_value(value);
+      last_command_written_ &= written && std::isfinite(value);
+      if (!written)
       {
         RCLCPP_WARN(logger, "Unable to set steering command at index %zu: value = %f", i, value);
       }
@@ -758,12 +836,17 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   }
   else
   {
-    // Default tries only: blocking the realtime loop is worse than retrying in the next cycle.
+    // Scale both wheel commands together and use the interface's default nonblocking write.
     for (size_t i = 0; i < params_.traction_joints_names.size(); i++)
     {
-      if (!command_interfaces_[i].set_value(0.0))
+      const double value =
+        traction_scale == 0.0 ? 0.0 : last_traction_commands_[i] * traction_scale;
+      const bool written = command_interfaces_[i].set_value(value);
+      last_command_written_ &= written;
+      last_traction_commands_[i] = value;
+      if (!written)
       {
-        RCLCPP_WARN(logger, "Unable to set command interface to value 0.0");
+        RCLCPP_WARN(logger, "Unable to set traction command at index %zu: value = %f", i, value);
       }
     }
   }
