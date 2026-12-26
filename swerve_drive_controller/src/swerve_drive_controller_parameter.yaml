@@ -1,0 +1,90 @@
+swerve_drive_controller:
+  drive_joint_names: {
+    type: string_array,
+    default_value: [],
+    description: "Drive joint names in front-left, front-right, rear-left, rear-right order.",
+    validation: {
+      not_empty<>: [],
+      fixed_size<>: [4]
+    }
+  }
+  steering_joint_names: {
+    type: string_array,
+    default_value: [],
+    description: "Steering joint names in front-left, front-right, rear-left, rear-right order.",
+    validation: {
+      not_empty<>: [],
+      fixed_size<>: [4]
+    }
+  }
+  wheelbase: {
+    type: double,
+    default_value: 0.0,
+    description: "Longitudinal distance between the front and rear wheel module centers.",
+    validation: {
+      gt<>: [0.0]
+    }
+  }
+  wheel_track: {
+    type: double,
+    default_value: 0.0,
+    description: "Lateral distance between the left and right wheel module centers.",
+    validation: {
+      gt<>: [0.0]
+    }
+  }
+  wheel_radius: {
+    type: double,
+    default_value: 0.0,
+    description: "Radius of each drive wheel.",
+    validation: {
+      gt<>: [0.0]
+    }
+  }
+  cmd_vel_timeout: {
+    type: double,
+    default_value: 0.5,
+    description: "Timeout in seconds after which a velocity command is considered stale. A value of 0.0 disables the timeout.",
+    validation: {
+      gt_eq<>: [0.0]
+    }
+  }
+  odom_frame_id: {
+    type: string,
+    default_value: "odom",
+    description: "Name of the odometry frame."
+  }
+  base_frame_id: {
+    type: string,
+    default_value: "base_link",
+    description: "Name of the robot base frame."
+  }
+  pose_covariance_diagonal: {
+    type: double_array,
+    default_value: [0.001, 0.001, 0.001, 0.001, 0.001, 0.01],
+    description: "Diagonal values of the published odometry pose covariance.",
+    validation: {
+      fixed_size<>: [6]
+    }
+  }
+  twist_covariance_diagonal: {
+    type: double_array,
+    default_value: [0.001, 0.001, 0.001, 0.001, 0.001, 0.01],
+    description: "Diagonal values of the published odometry twist covariance.",
+    validation: {
+      fixed_size<>: [6]
+    }
+  }
+  enable_odom_tf: {
+    type: bool,
+    default_value: true,
+    description: "Publish the transform from odom_frame_id to base_frame_id."
+  }
+  publish_rate: {
+    type: double,
+    default_value: 50.0,
+    description: "Publishing rate in Hz for odometry and optional TF messages.",
+    validation: {
+      gt<>: [0.0]
+    }
+  }
