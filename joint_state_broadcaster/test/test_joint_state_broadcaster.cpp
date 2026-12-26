@@ -283,7 +283,7 @@ TEST_F(JointStateBroadcasterTest, ActivateEmptyWithoutDynamicJointStatesPublishe
 
 TEST_F(JointStateBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
 {
-  SetUpStateBroadcaster();
+  SetUpStateBroadcaster(joint_names_, interface_names_);
 
   ASSERT_TRUE(configure_succeeds(state_broadcaster_));
   const auto cmd_if_names = state_broadcaster_->command_interface_configuration().names;
