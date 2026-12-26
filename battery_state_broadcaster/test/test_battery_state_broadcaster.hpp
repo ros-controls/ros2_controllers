@@ -200,8 +200,7 @@ protected:
         "/" + controller_name + "/raw_battery_states", 10,
         [](const RawBatteryStatesMsg::ConstSharedPtr) {});
     auto battery_state_subscription = test_subscription_node.create_subscription<BatteryStateMsg>(
-      "/" + controller_name + "/battery_state", 10,
-      [](const BatteryStateMsg::ConstSharedPtr) {});
+      "/" + controller_name + "/battery_state", 10, [](const BatteryStateMsg::ConstSharedPtr) {});
 
     // call update to publish the test value
     // since update doesn't guarantee a published message, republish until received
