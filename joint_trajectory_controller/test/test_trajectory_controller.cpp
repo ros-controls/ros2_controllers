@@ -1934,6 +1934,37 @@ TEST_P(TrajectoryControllerTestParameterized, invalid_message)
     EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
   }
 
+  // Non-finite values
+  for (const double value :
+       {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity()})
+  {
+    traj_msg = good_traj_msg;
+    traj_msg.points[0].positions[1] = value;
+    EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+
+    traj_msg = good_traj_msg;
+    traj_msg.points[0].velocities[1] = value;
+    EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+
+    traj_msg = good_traj_msg;
+    traj_msg.points[0].accelerations = {1.0, value, 3.0};
+    EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+
+    // Rejected with every combination of command interfaces, see above
+    traj_msg = good_traj_msg;
+    traj_msg.points[0].effort = {1.0, value, 3.0};
+    EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+  }
+
+  // Non-finite value in a later point
+  traj_msg = good_traj_msg;
+  traj_msg.points.push_back(traj_msg.points.front());
+  traj_msg.points[1].time_from_start = rclcpp::Duration::from_seconds(0.5);
+  EXPECT_TRUE(traj_controller_->validate_trajectory_msg(traj_msg));
+  traj_msg.points[1].positions[2] = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+
   // Non-strictly increasing waypoint times
   traj_msg = good_traj_msg;
   traj_msg.points.push_back(traj_msg.points.front());

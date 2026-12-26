@@ -1991,6 +1991,16 @@ bool JointTrajectoryController::validate_trajectory_point_field(
       string_for_vector_field.c_str(), vector_field.size(), i);
     return false;
   }
+  const auto non_finite = std::find_if(
+    vector_field.begin(), vector_field.end(), [](double value) { return !std::isfinite(value); });
+  if (non_finite != vector_field.end())
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "Non-finite value (%f) in %s of joint #%zu at point #%zu.",
+      *non_finite, string_for_vector_field.c_str(),
+      static_cast<size_t>(std::distance(vector_field.begin(), non_finite)), i);
+    return false;
+  }
   return true;
 }
 
@@ -2135,6 +2145,10 @@ bool JointTrajectoryController::validate_trajectory_msg(
         get_node()->get_logger(),
         "Trajectories with effort fields are only supported for "
         "controllers using the 'effort' command interface.");
+      return false;
+    }
+    if (!validate_trajectory_point_field(joint_count, points[i].effort, "effort", i, true))
+    {
       return false;
     }
   }
