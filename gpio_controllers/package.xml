@@ -29,7 +29,8 @@
   <depend>rclcpp_lifecycle</depend>
   <depend>control_msgs</depend>
   <depend>realtime_tools</depend>
-  <depend>generate_parameter_library</depend>
+  <build_depend>generate_parameter_library</build_depend>
+  <depend condition="$ROS_DISTRO != humble and $ROS_DISTRO != jazzy">generate_parameter_library_runtime_cpp</depend>
 
   <build_depend>pluginlib</build_depend>
 

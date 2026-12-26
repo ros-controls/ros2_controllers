@@ -8,7 +8,6 @@ export_windows_symbols()
 set(THIS_PACKAGE_INCLUDE_DEPENDS
   controller_interface
   filters
-  generate_parameter_library
   geometry_msgs
   hardware_interface
   pluginlib
@@ -25,6 +24,8 @@ find_package(backward_ros REQUIRED)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+# only needed at build time, so it is not exported to downstream packages
+find_package(generate_parameter_library REQUIRED)
 
 generate_parameter_library(force_torque_sensor_broadcaster_parameters
   src/force_torque_sensor_broadcaster_parameters.yaml

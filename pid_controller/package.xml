@@ -21,6 +21,8 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <build_depend>generate_parameter_library</build_depend>
+
+  <depend condition="$ROS_DISTRO != humble and $ROS_DISTRO != jazzy">generate_parameter_library_runtime_cpp</depend>
   <build_depend>ros2_control_cmake</build_depend>
 
   <depend>angles</depend>
