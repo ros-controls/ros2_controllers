@@ -314,6 +314,82 @@ TEST_F(BatteryStateBroadcasterTest, publish_nan_voltage)
   EXPECT_TRUE(battery_state_msg.present);
 }
 
+TEST_F(BatteryStateBroadcasterTest, reactivate_preserves_capacity_sums)
+{
+  SetUpBatteryStateBroadcaster();
+
+  ASSERT_TRUE(configure_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(battery_state_broadcaster_));
+
+  RawBatteryStatesMsg raw_battery_states_msg;
+  BatteryStateMsg battery_state_msg;
+  subscribe_and_get_messages(raw_battery_states_msg, battery_state_msg);
+  EXPECT_DOUBLE_EQ(battery_state_msg.capacity, 29000.0);
+  EXPECT_DOUBLE_EQ(battery_state_msg.design_capacity, 31000.0);
+  EXPECT_FLOAT_EQ(battery_state_broadcaster_->sums_.capacity_sum, 29000.0f);
+  EXPECT_FLOAT_EQ(battery_state_broadcaster_->sums_.design_capacity_sum, 31000.0f);
+
+  ASSERT_TRUE(deactivate_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(battery_state_broadcaster_));
+
+  subscribe_and_get_messages(raw_battery_states_msg, battery_state_msg);
+  EXPECT_DOUBLE_EQ(battery_state_msg.capacity, 29000.0);
+  EXPECT_DOUBLE_EQ(battery_state_msg.design_capacity, 31000.0);
+
+  // Verify cleanup -> configure resets and recomputes sums without double-counting
+  ASSERT_TRUE(deactivate_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(cleanup_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(battery_state_broadcaster_));
+
+  subscribe_and_get_messages(raw_battery_states_msg, battery_state_msg);
+  EXPECT_DOUBLE_EQ(battery_state_msg.capacity, 29000.0);
+  EXPECT_DOUBLE_EQ(battery_state_msg.design_capacity, 31000.0);
+}
+
+TEST_F(BatteryStateBroadcasterTest, reactivate_preserves_unset_nan_capacities)
+{
+  const std::string controller_name = "test_battery_state_broadcaster_unset_capacities";
+  controller_interface::ControllerInterfaceParams params;
+  params.controller_name = controller_name;
+  params.robot_description = "";
+  params.update_rate = 0;
+  params.node_namespace = "";
+  params.node_options = battery_state_broadcaster_->define_custom_node_options();
+  params.node_options.parameter_overrides({rclcpp::Parameter("batteries", battery_names_)});
+  ASSERT_EQ(battery_state_broadcaster_->init(params), controller_interface::return_type::OK);
+
+  std::vector<hardware_interface::LoanedStateInterface> state_ifs;
+  state_ifs.emplace_back(battery0_voltage_itf_);
+  state_ifs.emplace_back(battery1_voltage_itf_);
+  battery_state_broadcaster_->assign_interfaces({}, std::move(state_ifs));
+
+  ASSERT_TRUE(configure_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(battery_state_broadcaster_));
+
+  RawBatteryStatesMsg raw_battery_states_msg;
+  BatteryStateMsg battery_state_msg;
+  subscribe_and_get_messages(raw_battery_states_msg, battery_state_msg, controller_name);
+  EXPECT_TRUE(std::isnan(battery_state_msg.capacity));
+  EXPECT_TRUE(std::isnan(battery_state_msg.design_capacity));
+
+  ASSERT_TRUE(deactivate_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(battery_state_broadcaster_));
+
+  subscribe_and_get_messages(raw_battery_states_msg, battery_state_msg, controller_name);
+  EXPECT_TRUE(std::isnan(battery_state_msg.capacity));
+  EXPECT_TRUE(std::isnan(battery_state_msg.design_capacity));
+
+  ASSERT_TRUE(deactivate_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(cleanup_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(battery_state_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(battery_state_broadcaster_));
+
+  subscribe_and_get_messages(raw_battery_states_msg, battery_state_msg, controller_name);
+  EXPECT_TRUE(std::isnan(battery_state_msg.capacity));
+  EXPECT_TRUE(std::isnan(battery_state_msg.design_capacity));
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
