@@ -21,6 +21,7 @@
 #include <memory>
 #include <queue>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -122,12 +123,13 @@ controller_interface::return_type DiffDriveController::update_reference_from_sub
 
   const auto age_of_last_command = time - command_msg_.header.stamp;
   const bool cmd_vel_timeout_disabled = cmd_vel_timeout_ == rclcpp::Duration::from_seconds(0.0);
+  bool reference_set = true;
   // Brake if cmd_vel has timeout, override the stored command.
   // A cmd_vel_timeout of 0.0 disables the timeout.
   if (!cmd_vel_timeout_disabled && age_of_last_command > cmd_vel_timeout_)
   {
-    ordered_exported_reference_interfaces_[0]->set_value(0.0);
-    ordered_exported_reference_interfaces_[1]->set_value(0.0);
+    reference_set &= ordered_exported_reference_interfaces_[0]->set_value(0.0);
+    reference_set &= ordered_exported_reference_interfaces_[1]->set_value(0.0);
     // Warn on the transition only: the timeout holds until a new command arrives.
     if (!command_timed_out_)
     {
@@ -139,14 +141,21 @@ controller_interface::return_type DiffDriveController::update_reference_from_sub
     std::isfinite(command_msg_.twist.linear.x) && std::isfinite(command_msg_.twist.angular.z))
   {
     command_timed_out_ = false;
-    ordered_exported_reference_interfaces_[0]->set_value(command_msg_.twist.linear.x);
-    ordered_exported_reference_interfaces_[1]->set_value(command_msg_.twist.angular.z);
+    reference_set &=
+      ordered_exported_reference_interfaces_[0]->set_value(command_msg_.twist.linear.x);
+    reference_set &=
+      ordered_exported_reference_interfaces_[1]->set_value(command_msg_.twist.angular.z);
   }
   else
   {
     RCLCPP_WARN_SKIPFIRST_THROTTLE(
       logger, *get_node()->get_clock(), warning_throttle_ms,
       "Command message contains NaNs. Not updating reference interfaces.");
+  }
+  if (!reference_set)
+  {
+    RCLCPP_WARN_THROTTLE(
+      logger, *get_node()->get_clock(), warning_throttle_ms, "Failed to set reference interfaces.");
   }
 
   previous_update_timestamp_ = time;
@@ -429,29 +438,36 @@ controller_interface::CallbackReturn DiffDriveController::on_configure(
   // initialize command subscriber
   velocity_command_subscriber_ = get_node()->create_subscription<TwistStamped>(
     DEFAULT_COMMAND_TOPIC, rclcpp::SystemDefaultsQoS(),
-    [this](const std::shared_ptr<TwistStamped> msg) -> void
+    [this](const TwistStamped::ConstSharedPtr msg) -> void
     {
       if (!subscriber_is_active_)
       {
         RCLCPP_WARN(get_node()->get_logger(), "Can't accept new commands. subscriber is inactive");
         return;
       }
+      // copy only accepted commands, with the effective timestamp
+      rclcpp::Time stamp = msg->header.stamp;
       if ((msg->header.stamp.sec == 0) && (msg->header.stamp.nanosec == 0))
       {
         RCLCPP_WARN_ONCE(
           get_node()->get_logger(),
           "Received TwistStamped with zero timestamp, setting it to current "
           "time, this message will only be shown once");
-        msg->header.stamp = get_node()->now();
+        stamp = get_node()->now();
       }
 
-      const auto current_time_diff = get_node()->now() - msg->header.stamp;
+      const auto current_time_diff = get_node()->now() - stamp;
 
       if (
         cmd_vel_timeout_ == rclcpp::Duration::from_seconds(0.0) ||
         current_time_diff < cmd_vel_timeout_)
       {
-        received_velocity_msg_.set(*msg);
+        received_velocity_msg_.set(
+          [&msg, &stamp](TwistStamped & stored)
+          {
+            stored = *msg;
+            stored.header.stamp = stamp;
+          });
       }
       else
       {
@@ -459,8 +475,7 @@ controller_interface::CallbackReturn DiffDriveController::on_configure(
           get_node()->get_logger(),
           "Ignoring the received message (timestamp %.10f) because it is older than "
           "the current time by %.10f seconds, which exceeds the allowed timeout (%.4f)",
-          rclcpp::Time(msg->header.stamp).seconds(), current_time_diff.seconds(),
-          cmd_vel_timeout_.seconds());
+          stamp.seconds(), current_time_diff.seconds(), cmd_vel_timeout_.seconds());
       }
     });
 
@@ -758,12 +773,12 @@ DiffDriveController::on_export_reference_interfaces_list()
 
   auto linear_interface = std::make_shared<hardware_interface::CommandInterface>(
     get_node()->get_name() + std::string("/linear"), hardware_interface::HW_IF_VELOCITY);
-  linear_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+  std::ignore = linear_interface->set_value(std::numeric_limits<double>::quiet_NaN());
   reference_interfaces.push_back(linear_interface);
 
   auto angular_interface = std::make_shared<hardware_interface::CommandInterface>(
     get_node()->get_name() + std::string("/angular"), hardware_interface::HW_IF_VELOCITY);
-  angular_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+  std::ignore = angular_interface->set_value(std::numeric_limits<double>::quiet_NaN());
   reference_interfaces.push_back(angular_interface);
 
   return reference_interfaces;
