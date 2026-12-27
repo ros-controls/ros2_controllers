@@ -75,9 +75,10 @@ controller_interface::CallbackReturn ChainedFilter::on_configure(const rclcpp_li
         desc.read_only = true;
         get_node()->declare_parameter(
           "filter_chain.filter1.name", rclcpp::ParameterValue{""}, desc);
-        has_global_filter_setting =
-          !get_node()->get_parameter("filter_chain.filter1.name").as_string().empty();
       }
+      // read on every configure, the parameter is declared only on the first one
+      has_global_filter_setting =
+        !get_node()->get_parameter("filter_chain.filter1.name").as_string().empty();
       RCLCPP_INFO_EXPRESSION(
         get_node()->get_logger(), has_global_filter_setting,
         "Using global filter setting for all interfaces.");
