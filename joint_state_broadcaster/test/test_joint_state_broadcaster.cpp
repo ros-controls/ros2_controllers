@@ -552,18 +552,15 @@ TEST_F(JointStateBroadcasterTest, JointsFromURDFAreOrderedAlphabetically)
   init_broadcaster_and_set_parameters(urdf, {}, {});
   ASSERT_TRUE(configure_succeeds(state_broadcaster_));
 
-  const auto state_if_conf = state_broadcaster_->state_interface_configuration();
-  ASSERT_THAT(state_if_conf.names, SizeIs(6));
-
-  // the controller manager assigns the interfaces in the requested order
+  // all available interfaces are requested, assign them in the non-alphabetical URDF order
+  // LoanedStateInterface only stores a reference, keep the interfaces alive
+  const auto z_joint_state =
+    std::make_shared<hardware_interface::StateInterface>("z_joint", HW_IF_POSITION);
+  const auto a_joint_state =
+    std::make_shared<hardware_interface::StateInterface>("a_joint", HW_IF_POSITION);
   std::vector<LoanedStateInterface> state_ifs;
-  for (const auto & name : state_if_conf.names)
-  {
-    const auto pos = name.rfind('/');
-    state_ifs.emplace_back(
-      std::make_shared<hardware_interface::StateInterface>(
-        name.substr(0, pos), name.substr(pos + 1)));
-  }
+  state_ifs.emplace_back(z_joint_state);
+  state_ifs.emplace_back(a_joint_state);
   state_broadcaster_->assign_interfaces({}, std::move(state_ifs));
   ASSERT_TRUE(activate_succeeds(state_broadcaster_));
 
