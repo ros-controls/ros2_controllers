@@ -146,3 +146,17 @@ test_pid_controller_no_first_setpoint:
 
     gains:
       joint1: {p: 1.0, i: 2.0, d: 3.0, u_clamp_max: 5.0, u_clamp_min: -5.0}
+
+test_pid_controller_external_measured_states:
+  ros__parameters:
+    dof_names:
+      - joint1
+
+    command_interface: position
+
+    reference_and_state_interfaces: ["position"]
+
+    use_external_measured_states: true
+
+    gains:
+      joint1: {p: 1.0, i: 0.0, d: 0.0}
