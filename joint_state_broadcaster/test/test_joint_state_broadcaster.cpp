@@ -561,6 +561,43 @@ TEST_F(JointStateBroadcasterTest, ActivateTestWithoutJointsParameterWithRobotDes
     ElementsAreArray(interface_names_));
 }
 
+TEST_F(JointStateBroadcasterTest, JointsFromURDFAreOrderedAlphabetically)
+{
+  const std::string urdf = R"(
+<robot name="test">
+  <link name="base"/>
+  <link name="link1"/>
+  <link name="link2"/>
+  <joint name="z_joint" type="continuous">
+    <parent link="base"/>
+    <child link="link1"/>
+  </joint>
+  <joint name="a_joint" type="continuous">
+    <parent link="link1"/>
+    <child link="link2"/>
+  </joint>
+</robot>
+)";
+  init_broadcaster_and_set_parameters(urdf, {}, {});
+  ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+
+  // all available interfaces are requested, assign them in the non-alphabetical URDF order
+  // LoanedStateInterface only stores a reference, keep the interfaces alive
+  const auto z_joint_state =
+    std::make_shared<hardware_interface::StateInterface>("z_joint", HW_IF_POSITION);
+  const auto a_joint_state =
+    std::make_shared<hardware_interface::StateInterface>("a_joint", HW_IF_POSITION);
+  std::vector<LoanedStateInterface> state_ifs;
+  state_ifs.emplace_back(z_joint_state);
+  state_ifs.emplace_back(a_joint_state);
+  state_broadcaster_->assign_interfaces({}, std::move(state_ifs));
+  ASSERT_TRUE(activate_succeeds(state_broadcaster_));
+
+  EXPECT_THAT(
+    state_broadcaster_->joint_state_msg_.name,
+    ElementsAreArray({std::string("a_joint"), std::string("z_joint")}));
+}
+
 TEST_F(JointStateBroadcasterTest, ActivateTestWithJointsAndNoInterfaces)
 {
   const std::vector<std::string> JOINT_NAMES = {"joint1"};
