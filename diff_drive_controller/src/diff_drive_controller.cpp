@@ -357,6 +357,7 @@ controller_interface::CallbackReturn DiffDriveController::on_configure(
 
   cmd_vel_timeout_ = rclcpp::Duration::from_seconds(params_.cmd_vel_timeout);
 
+<<<<<<< HEAD
   limiter_linear_ = std::make_unique<SpeedLimiter>(
     params_.linear.x.min_velocity, params_.linear.x.max_velocity,
     params_.linear.x.max_acceleration_reverse, params_.linear.x.max_acceleration,
@@ -425,6 +426,8 @@ controller_interface::CallbackReturn DiffDriveController::on_configure(
   }
   // END DEPRECATED
 
+=======
+>>>>>>> 8e616de (Initialize the linear speed limiter once in diff_drive_controller (#2908))
   try
   {
     limiter_linear_ = std::make_unique<SpeedLimiter>(
