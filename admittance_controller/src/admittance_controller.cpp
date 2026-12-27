@@ -330,7 +330,7 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
 
   // setup subscribers and publishers
   auto joint_command_callback =
-    [this](const std::shared_ptr<trajectory_msgs::msg::JointTrajectoryPoint> msg)
+    [this](const std::shared_ptr<const trajectory_msgs::msg::JointTrajectoryPoint> msg)
   { input_joint_command_.set(*msg); };
   input_joint_command_subscriber_ =
     get_node()->create_subscription<trajectory_msgs::msg::JointTrajectoryPoint>(
