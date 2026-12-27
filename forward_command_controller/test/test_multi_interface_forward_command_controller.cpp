@@ -192,6 +192,22 @@ TEST_F(MultiInterfaceForwardCommandControllerTest, ActivateWithWrongInterfaceNam
     controller_interface::CallbackReturn::ERROR);
 }
 
+TEST_F(MultiInterfaceForwardCommandControllerTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpController();
+  controller_->get_node()->set_parameter({"joint", "joint1"});
+  controller_->get_node()->set_parameter(
+    {"interface_names", std::vector<std::string>{"position", "velocity", "effort"}});
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  ASSERT_THAT(cmd_if_names, SizeIs(3lu));
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+}
+
 TEST_F(MultiInterfaceForwardCommandControllerTest, ActivateSuccess)
 {
   SetUpController(true);

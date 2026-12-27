@@ -173,6 +173,21 @@ TEST_F(ForwardCommandControllerTest, ActivateWithWrongInterfaceNameFails)
     controller_interface::CallbackReturn::ERROR);
 }
 
+TEST_F(ForwardCommandControllerTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpController();
+  controller_->get_node()->set_parameter({"joints", std::vector<std::string>{"joint1", "joint2"}});
+  controller_->get_node()->set_parameter({"interface_name", "position"});
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  ASSERT_THAT(cmd_if_names, SizeIs(2lu));
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+}
+
 TEST_F(ForwardCommandControllerTest, ActivateSuccess)
 {
   SetUpController();
