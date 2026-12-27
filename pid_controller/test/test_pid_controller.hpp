@@ -188,39 +188,23 @@ protected:
       command_ifs.emplace_back(command_itfs_.back(), nullptr);
     }
 
-<<<<<<< HEAD
     std::vector<hardware_interface::LoanedStateInterface> state_ifs;
-    state_ifs.reserve(dof_names_.size() * state_interfaces_.size());
-    state_itfs_.reserve(dof_names_.size() * state_interfaces_.size());
-    size_t index = 0;
-    for (const auto & interface : state_interfaces_)
-=======
-    std::vector<hardware_interface::LoanedStateInterface> loaned_state_ifs;
     if (assign_state_interfaces)
->>>>>>> 92cd17b ([pid_controller] Make use_external_measured_states parameter read-only (#2904))
     {
-      loaned_state_ifs.reserve(dof_names_.size() * state_interfaces_.size());
+      state_ifs.reserve(dof_names_.size() * state_interfaces_.size());
       state_itfs_.reserve(dof_names_.size() * state_interfaces_.size());
       size_t index = 0;
       for (const auto & interface : state_interfaces_)
       {
-<<<<<<< HEAD
-        auto state_itf = std::make_shared<hardware_interface::StateInterface>(dof_name, interface);
-        std::ignore = state_itf->set_value(dof_state_values_[index]);
-        state_itfs_.emplace_back(state_itf);
-        state_ifs.emplace_back(state_itfs_.back(), nullptr);
-        ++index;
-=======
         for (const auto & dof_name : dof_names_)
         {
           auto state_itf =
             std::make_shared<hardware_interface::StateInterface>(dof_name, interface);
           std::ignore = state_itf->set_value(dof_state_values_[index]);
           state_itfs_.emplace_back(state_itf);
-          loaned_state_ifs.emplace_back(state_itfs_.back(), nullptr);
+          state_ifs.emplace_back(state_itfs_.back(), nullptr);
           ++index;
         }
->>>>>>> 92cd17b ([pid_controller] Make use_external_measured_states parameter read-only (#2904))
       }
     }
 
