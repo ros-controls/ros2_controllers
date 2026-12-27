@@ -198,7 +198,7 @@ try
   {
     gpios_command_subscriber_ = get_node()->create_subscription<CmdType>(
       "~/commands", rclcpp::SystemDefaultsQoS(),
-      [this](const CmdType::SharedPtr msg)
+      [this](const CmdType::ConstSharedPtr msg)
       {
         if (!validate_gpio_commands(*msg))
         {
@@ -291,6 +291,7 @@ bool GpioCommandController::update_dynamic_map_parameters()
 
 void GpioCommandController::store_command_interface_types()
 {
+  command_interface_types_.clear();
   for (const auto & [gpio_name, interfaces] : params_.command_interfaces.gpios_map)
   {
     std::transform(
@@ -342,6 +343,7 @@ void GpioCommandController::set_all_state_interfaces_of_configured_gpios()
 
 void GpioCommandController::store_state_interface_types()
 {
+  state_interface_types_.clear();
   if (should_broadcast_all_interfaces_of_configured_gpios())
   {
     RCLCPP_INFO(
