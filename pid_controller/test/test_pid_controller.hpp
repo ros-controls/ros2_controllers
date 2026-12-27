@@ -72,6 +72,8 @@ class TestablePidController : public pid_controller::PidController
   FRIEND_TEST(PidControllerTest, test_activate_set_current_state_as_first_setpoint_true);
   FRIEND_TEST(PidControllerTest, test_activate_set_current_state_as_first_setpoint_false);
   FRIEND_TEST(PidControllerTest, reference_callback_stores_valid_references);
+  FRIEND_TEST(PidControllerTest, test_use_external_measured_states_false_is_read_only);
+  FRIEND_TEST(PidControllerTest, test_use_external_measured_states_true_is_read_only);
 
 public:
   controller_interface::CallbackReturn on_configure(
@@ -159,7 +161,8 @@ public:
   void TearDown() { controller_.reset(nullptr); }
 
 protected:
-  void SetUpController(const std::string controller_name = "test_pid_controller")
+  void SetUpController(
+    const std::string controller_name = "test_pid_controller", bool assign_state_interfaces = true)
   {
     command_publisher_ = command_publisher_node_->create_publisher<ControllerCommandMsg>(
       "/" + controller_name + "/reference", rclcpp::SystemDefaultsQoS());
@@ -185,19 +188,39 @@ protected:
       command_ifs.emplace_back(command_itfs_.back(), nullptr);
     }
 
+<<<<<<< HEAD
     std::vector<hardware_interface::LoanedStateInterface> state_ifs;
     state_ifs.reserve(dof_names_.size() * state_interfaces_.size());
     state_itfs_.reserve(dof_names_.size() * state_interfaces_.size());
     size_t index = 0;
     for (const auto & interface : state_interfaces_)
+=======
+    std::vector<hardware_interface::LoanedStateInterface> loaned_state_ifs;
+    if (assign_state_interfaces)
+>>>>>>> 92cd17b ([pid_controller] Make use_external_measured_states parameter read-only (#2904))
     {
-      for (const auto & dof_name : dof_names_)
+      loaned_state_ifs.reserve(dof_names_.size() * state_interfaces_.size());
+      state_itfs_.reserve(dof_names_.size() * state_interfaces_.size());
+      size_t index = 0;
+      for (const auto & interface : state_interfaces_)
       {
+<<<<<<< HEAD
         auto state_itf = std::make_shared<hardware_interface::StateInterface>(dof_name, interface);
         std::ignore = state_itf->set_value(dof_state_values_[index]);
         state_itfs_.emplace_back(state_itf);
         state_ifs.emplace_back(state_itfs_.back(), nullptr);
         ++index;
+=======
+        for (const auto & dof_name : dof_names_)
+        {
+          auto state_itf =
+            std::make_shared<hardware_interface::StateInterface>(dof_name, interface);
+          std::ignore = state_itf->set_value(dof_state_values_[index]);
+          state_itfs_.emplace_back(state_itf);
+          loaned_state_ifs.emplace_back(state_itfs_.back(), nullptr);
+          ++index;
+        }
+>>>>>>> 92cd17b ([pid_controller] Make use_external_measured_states parameter read-only (#2904))
       }
     }
 
