@@ -606,7 +606,9 @@ TEST_F(
   controller_->wait_for_commands(executor);
   reference = controller_->input_ref_.get();
 
-  ASSERT_EQ(old_timestamp.sec, reference.header.stamp.sec);
+  const rclcpp::Time new_timestamp(reference.header.stamp);
+  EXPECT_GE(new_timestamp, rclcpp::Time(old_timestamp));
+  EXPECT_LE(new_timestamp, controller_->get_node()->now());
   EXPECT_FALSE(std::isnan(reference.twist.linear.x));
   EXPECT_FALSE(std::isnan(reference.twist.angular.z));
   EXPECT_EQ(reference.twist.linear.x, 1.5);
