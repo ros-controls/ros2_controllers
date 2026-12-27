@@ -81,6 +81,7 @@ steering_controllers_library
 * On deactivation, traction commands are set to ``0.0`` instead of ``NaN``, and steering commands keep their last value instead of being set to ``NaN``. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 * Without a valid reference, ``update()`` no longer blocks until the traction command interfaces are free, but retries in the next cycle. A failed write to one joint no longer skips the remaining joints. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 * Kinematics for single-drive tricycle added. (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
+* When a topic reference times out, traction follows the configured deceleration and jerk limits while the steering angle is held. Robots with these limits can travel farther after a lost command. With the default limits, traction still stops immediately. (`#2863 <https://github.com/ros-controls/ros2_controllers/pull/2863>`_).
 
 magnetometer_broadcaster
 ************************

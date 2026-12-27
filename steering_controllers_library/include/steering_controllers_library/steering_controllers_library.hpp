@@ -114,6 +114,9 @@ protected:
   std::shared_ptr<steering_controllers_library::ParamListener> param_listener_;
   steering_controllers_library::Params params_;
 
+  void store_received_reference(
+    const ControllerTwistReferenceMsg & reference, const builtin_interfaces::msg::Time & stamp);
+
   // the RT Box containing the command message
   realtime_tools::RealtimeThreadSafeBox<ControllerTwistReferenceMsg> input_ref_;
   // save the last reference in case of unable to get value from box

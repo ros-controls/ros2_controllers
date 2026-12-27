@@ -32,13 +32,14 @@ Other relevant features are:
 * odometry publishing as Odometry and TF message;
 * input command timeout based on a parameter;
 * optional velocity, acceleration and jerk limits on the linear ``x`` and angular ``z`` reference
-  (``linear.x.*`` and ``angular.z.*`` parameters). Each group is enabled by its maximum:
+  (``linear.x.*`` and ``angular.z.*`` parameters, where ``NaN`` means unset). Each group is enabled by its maximum:
   a ``NaN`` ``max_velocity``, ``max_acceleration`` or ``max_jerk`` disables that group.
   Other unset limits use the fallbacks in the parameter descriptions below. The limits can be
-  changed at runtime. When a topic reference expires, the traction wheels decelerate towards zero
-  while holding the steering angle. If the effective deceleration is zero or a wheel command
-  write failed in the last update, the timeout instead commands zero traction.
-  A missing or non-finite reference also stops traction immediately.
+  changed at runtime. When a topic reference expires, the traction wheels use the configured
+  deceleration or jerk limits to slow down while holding the steering angle. With no such limits,
+  traction stops immediately, as it does with the defaults. The timeout also commands zero traction
+  if the limits would hold a steady speed indefinitely or the last wheel command write failed.
+  A missing or non-finite reference stops traction immediately.
 
 The command for the wheels are calculated using ``odometry`` library where based on concrete kinematics traction and steering commands are calculated.
 

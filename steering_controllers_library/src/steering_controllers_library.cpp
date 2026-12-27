@@ -34,42 +34,20 @@ namespace
 using ControllerTwistReferenceMsg =
   steering_controllers_library::SteeringControllersLibrary::ControllerTwistReferenceMsg;
 
-template <typename Limits>
 double stopping_scale(
-  control_toolbox::RateLimiter<double> & limiter, const Limits & limits, double last, double prior,
-  double dt)
+  control_toolbox::RateLimiter<double> & limiter, double last, double prior, double dt)
 {
-  double deceleration = last > 0.0 ? limits.max_deceleration : limits.max_deceleration_reverse;
-  if (std::isnan(deceleration) && std::isfinite(limits.max_acceleration))
-  {
-    deceleration = last > 0.0 ? limits.max_acceleration_reverse : limits.max_acceleration;
-    if (last > 0.0 && std::isnan(deceleration))
-    {
-      deceleration = -limits.max_acceleration;
-    }
-  }
-  if (deceleration == 0.0 || dt <= 0.0)
+  if (dt <= 0.0)
   {
     return 0.0;
   }
 
   double target = 0.0;
   limiter.limit(target, last, prior, dt);
-  double scale = target / last;
-  // An explicitly configured deceleration still applies when the limiter's acceleration group
-  // is disabled by an unset max_acceleration.
-  if (std::isfinite(deceleration))
+  const double scale = target / last;
+  if (scale >= 1.0 && last == prior)
   {
-    const double min_scale = 1.0 - std::abs(deceleration * dt / last);
-    scale = std::max(scale, min_scale);
-    if (scale >= 1.0 && last == prior)
-    {
-      // A zero jerk limit can otherwise hold the wheels at a steady speed indefinitely.
-      scale = min_scale < 1.0 ? min_scale : 0.0;
-    }
-  }
-  else if (scale >= 1.0 && last == prior)
-  {
+    // Zero deceleration or jerk limits can otherwise hold a steady speed indefinitely.
     return 0.0;
   }
   return std::isfinite(scale) ? std::clamp(scale, 0.0, 1.0) : 0.0;
@@ -463,6 +441,18 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
+void SteeringControllersLibrary::store_received_reference(
+  const ControllerTwistReferenceMsg & reference, const builtin_interfaces::msg::Time & stamp)
+{
+  input_ref_.set(
+    [this, &reference, &stamp](ControllerTwistReferenceMsg & stored)
+    {
+      stored = reference;
+      stored.header.stamp = stamp;
+      ++received_reference_sequence_;
+    });
+}
+
 void SteeringControllersLibrary::reference_callback(
   const std::shared_ptr<const ControllerTwistReferenceMsg> msg)
 {
@@ -480,13 +470,7 @@ void SteeringControllersLibrary::reference_callback(
 
   if (ref_timeout == rclcpp::Duration::from_seconds(0) || age_of_last_command <= ref_timeout)
   {
-    input_ref_.set(
-      [this, &msg, &stamp](ControllerTwistReferenceMsg & stored)
-      {
-        stored = *msg;
-        stored.header.stamp = stamp;
-        ++received_reference_sequence_;
-      });
+    store_received_reference(*msg, stamp);
   }
   else
   {
@@ -642,11 +626,7 @@ controller_interface::return_type SteeringControllersLibrary::update_reference_f
   input_ref_.try_get(
     [this](const ControllerTwistReferenceMsg & received)
     {
-      if (
-        last_reference_sequence_ != received_reference_sequence_ ||
-        received.header.stamp != current_ref_.header.stamp ||
-        received.twist.linear.x != current_ref_.twist.linear.x ||
-        received.twist.angular.z != current_ref_.twist.angular.z)
+      if (last_reference_sequence_ != received_reference_sequence_)
       {
         last_reference_sequence_ = received_reference_sequence_;
         reference_timed_out_ = false;
@@ -751,13 +731,13 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   {
     if (last_command_was_turn_in_place_ && last_command[1] != 0.0)
     {
-      traction_scale = stopping_scale(
-        *limiter_angular_, params_.angular.z, last_command[1], prior_command[1], period.seconds());
+      traction_scale =
+        stopping_scale(*limiter_angular_, last_command[1], prior_command[1], period.seconds());
     }
     else if (last_command[0] != 0.0)
     {
-      traction_scale = stopping_scale(
-        *limiter_linear_, params_.linear.x, last_command[0], prior_command[0], period.seconds());
+      traction_scale =
+        stopping_scale(*limiter_linear_, last_command[0], prior_command[0], period.seconds());
     }
     linear_command = last_command[0] * traction_scale;
     angular_command = last_command[1] * traction_scale;

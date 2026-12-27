@@ -123,6 +123,8 @@ TEST_F(
   auto node = controller_->get_node();
   ASSERT_TRUE(node->set_parameter(rclcpp::Parameter("reference_timeout", 0.1)).successful);
   ASSERT_TRUE(
+    node->set_parameter(rclcpp::Parameter("angular.z.max_acceleration", 10.0)).successful);
+  ASSERT_TRUE(
     node->set_parameter(rclcpp::Parameter("angular.z.max_deceleration", -1.0)).successful);
   ASSERT_TRUE(configure_succeeds(controller_));
   ASSERT_TRUE(activate_succeeds(controller_));

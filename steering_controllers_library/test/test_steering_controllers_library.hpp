@@ -105,6 +105,11 @@ class TestableAckermannSteeringController
   FRIEND_TEST(SteeringControllersLibraryTest, buffered_reference_uses_runtime_increased_timeout);
 
 public:
+  void set_received_reference(const ControllerReferenceMsg & reference)
+  {
+    store_received_reference(reference, reference.header.stamp);
+  }
+
   controller_interface::CallbackReturn on_configure(
     const rclcpp_lifecycle::State & previous_state) override
   {
