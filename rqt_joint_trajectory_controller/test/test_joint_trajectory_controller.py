@@ -14,9 +14,16 @@
 
 """Unit tests for how the plugin handles unknown or outdated controller lists."""
 
+import os
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+from python_qt_binding.QtCore import QEvent, QObject
+from python_qt_binding.QtWidgets import QApplication
+
+from rqt_joint_trajectory_controller import double_editor as double_editor_module
 from rqt_joint_trajectory_controller import joint_trajectory_controller as jtc_module
 
 JointTrajectoryController = jtc_module.JointTrajectoryController
@@ -203,3 +210,77 @@ def test_update_cmd_cb_stops_on_any_shutdown_context_error(monkeypatch):
     JointTrajectoryController._update_cmd_cb(plugin)
 
     plugin._update_cmd_timer.stop.assert_called_once()
+
+
+class _FakeContext(QObject):
+    def __init__(self):
+        super().__init__()
+        self.node = Mock()
+        self.node.get_namespace.return_value = "/"
+
+    def serial_number(self):
+        return 1
+
+    def add_widget(self, widget):
+        pass
+
+
+def test_init_does_not_start_timers_before_initialization_finishes(monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+
+    pkg_dir = str(Path(__file__).resolve().parents[1])
+    monkeypatch.setattr(jtc_module, "get_package_share_directory", lambda _: pkg_dir)
+    monkeypatch.setattr(double_editor_module, "get_package_share_directory", lambda _: pkg_dir)
+    monkeypatch.setattr(jtc_module, "ControllerManagerLister", lambda _: Mock(return_value=[]))
+    monkeypatch.setattr(
+        jtc_module,
+        "subscribe_to_robot_description",
+        Mock(side_effect=RuntimeError("interrupted")),
+    )
+
+    ctx = _FakeContext()
+    plugin = JointTrajectoryController.__new__(JointTrajectoryController)
+    with pytest.raises(RuntimeError):
+        plugin.__init__(ctx)
+
+    assert not plugin._update_cm_list_timer.isActive()
+    assert not plugin._update_jtc_list_timer.isActive()
+    assert plugin._list_controllers is None
+    assert plugin._cmd_pub is None
+    assert plugin._state_sub is None
+    plugin._update_jtc_list()
+
+    plugin.deleteLater()
+    ctx.deleteLater()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+
+
+def test_init_starts_polling_timers_after_setup_completes(monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+
+    pkg_dir = str(Path(__file__).resolve().parents[1])
+    monkeypatch.setattr(jtc_module, "get_package_share_directory", lambda _: pkg_dir)
+    monkeypatch.setattr(double_editor_module, "get_package_share_directory", lambda _: pkg_dir)
+    monkeypatch.setattr(jtc_module, "ControllerManagerLister", lambda _: Mock(return_value=[]))
+    monkeypatch.setattr(jtc_module, "subscribe_to_robot_description", lambda _: Mock())
+
+    ctx = _FakeContext()
+    plugin = JointTrajectoryController(ctx)
+
+    assert plugin._update_cm_list_timer.isActive()
+    assert plugin._update_jtc_list_timer.isActive()
+    assert plugin._list_controllers is None
+    assert plugin._cmd_pub is None
+    assert plugin._state_sub is None
+
+    plugin.shutdown_plugin()
+    assert not plugin._update_cm_list_timer.isActive()
+    assert not plugin._update_jtc_list_timer.isActive()
+
+    plugin.deleteLater()
+    ctx.deleteLater()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
