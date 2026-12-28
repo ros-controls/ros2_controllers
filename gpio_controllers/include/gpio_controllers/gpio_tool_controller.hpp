@@ -279,7 +279,8 @@ private:
    * @param joint_states [in/out] Joint states vector to write the joint states to.
    * @param joint_states_start_index Start index in the joint_states vector to write the joint
    * states to.
-   * @param output_prefix Prefix to add to the output messages.
+   * @param name Name of the state or action for the output messages.
+   * @param step Name of the transition step for the output messages.
    * @param next_transition Next transition to set if the current transition is completed.
    * @param target_and_found_state_name [in/out] State name to target when checking reached states,
    * and feedback on the found state. If the argument is not empty, the next transition will be
@@ -290,9 +291,9 @@ private:
    */
   void check_tool_state_and_switch(
     const rclcpp::Time & current_time, const ToolTransitionIOs & ios,
-    std::vector<double> & joint_states, const size_t joint_states_start_index,
-    const std::string & output_prefix, const uint8_t next_transition,
-    std::string & target_and_found_state_name, const bool warning_output = false);
+    std::vector<double> & joint_states, const size_t joint_states_start_index, const char * name,
+    const char * step, const uint8_t next_transition, std::string & target_and_found_state_name,
+    const bool warning_output = false);
 
   /**
    * @brief Prepares the command and state IOs.
@@ -320,19 +321,21 @@ private:
    * and updates the controller's lifecycle or state transition.
    *
    * @param commands A map of commands.
-   * @param output_prefix String prefix for logging messages to identify the context.
+   * @param name Name of the state or action for the output messages.
+   * @param step Name of the transition step for the output messages.
    * @param next_transition The next state transition ID to store if all commands succeed.
    * \returns true If all commands were successfully applied else false
    */
   bool set_commands(
-    const std::unordered_map<std::string, std::pair<double, size_t>> & commands,
-    const std::string & output_prefix, const uint8_t next_transition);
+    const InterfaceMap & commands, const char * name, const char * step,
+    const uint8_t next_transition);
   /**
    * @brief Verifies the current states match the expected values within a defined tolerance.
    * @param current_time The current ROS timestamp used to evaluate the state transition
    * timeout.
    * @param states A map of states.
-   * @param output_prefix String prefix for logging messages to identify the context.
+   * @param name Name of the state or action for the output messages.
+   * @param step Name of the transition step for the output messages.
    * @param next_transition The next state transition ID to store if all states match the
    * targets.
    * @param warning_out Flag to conditionally enable or disable standard ROS warning when
@@ -340,10 +343,8 @@ private:
    * \return true if all current states are within tolerance else false.
    */
   bool check_states(
-    const rclcpp::Time & current_time,
-    const std::unordered_map<std::string, std::pair<double, size_t>> & states,
-    const std::string & output_prefix, const uint8_t next_transition,
-    const bool warning_output = false);
+    const rclcpp::Time & current_time, const InterfaceMap & states, const char * name,
+    const char * step, const uint8_t next_transition, const bool warning_output = false);
 
   rclcpp::CallbackGroup::SharedPtr disengaging_service_callback_group_;
   rclcpp::CallbackGroup::SharedPtr engaging_service_callback_group_;

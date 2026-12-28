@@ -18,12 +18,14 @@
 // Configuration: the standard setup_parameters() fixture with
 // possible_engaged_states = {"close_empty", "close_full"}.
 
+#include <atomic>
 #include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include <rclcpp/rclcpp.hpp>
+#include "rcutils/logging.h"
 #include "test_gpio_tool_controller.hpp"
 
 namespace
@@ -278,4 +280,38 @@ TEST_F(GpioToolControllerLifecycleTest, EngageAfterCleanupAndConfigure)
   EXPECT_EQ(controller_->get_current_state(), "close_empty");
   ASSERT_EQ(controller_->get_joint_states_values().size(), 1u);
   EXPECT_DOUBLE_EQ(controller_->get_joint_states_values()[0], 0.16);
+}
+
+namespace
+{
+std::atomic<int> g_warnings_and_errors{0};
+
+void count_warnings_and_errors(
+  const rcutils_log_location_t *, int severity, const char *, rcutils_time_point_value_t,
+  const char *, va_list *)
+{
+  if (severity >= RCUTILS_LOG_SEVERITY_WARN)
+  {
+    ++g_warnings_and_errors;
+  }
+}
+}  // namespace
+
+// The controller stays in HALTED until the operator resets it: this must not log in every cycle.
+TEST_F(GpioToolControllerLifecycleTest, HaltedWithUnknownStateDoesNotFloodTheLog)
+{
+  prepare_for_lifecycle(*this, possible_engaged_states, "unknown");
+  const auto previous_handler = rcutils_logging_get_output_handler();
+  g_warnings_and_errors = 0;
+  rcutils_logging_set_output_handler(count_warnings_and_errors);
+  // the last cycles are after the timeout
+  for (int i = 0; i < 200; ++i)
+  {
+    UpdateController(0.05 * i);
+  }
+  rcutils_logging_set_output_handler(previous_handler);
+
+  EXPECT_EQ(controller_->get_current_transition(), GPIOToolTransition::HALTED);
+  EXPECT_GT(g_warnings_and_errors, 0);
+  EXPECT_LT(g_warnings_and_errors, 20);
 }

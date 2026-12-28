@@ -472,10 +472,12 @@ controller_interface::return_type GpioToolController::update(
         "going to HALTED. Reset the tool using '~/reset_halted' service. After that set sensible "
         "state.",
         current_state_.get().c_str());
+      // List the mismatching interfaces only once, not in every cycle until the reset.
+      const bool newly_halted = unpack_transition(cycle_state_) != GPIOToolTransition::HALTED;
       // Force HALTED only if a new action has not already overridden CANCELING.
       transition_from_cycle_state(
         pack_action_transition(ToolAction::CANCELING, GPIOToolTransition::HALTED));
-      check_tool_state(time, true);
+      check_tool_state(time, newly_halted);
       std::vector<double> tmp_vec;
       std::string tmp_str;
       handle_tool_state_transition(
@@ -494,20 +496,20 @@ controller_interface::return_type GpioToolController::update(
 }
 
 bool GpioToolController::set_commands(
-  const std::unordered_map<std::string, std::pair<double, size_t>> & commands,
-  const std::string & output_prefix, const uint8_t next_transition)
+  const InterfaceMap & commands, const char * name, const char * step,
+  const uint8_t next_transition)
 {
   bool all_successful = true;
   if (!commands.empty())  // only set commands if present
   {
-    for (const auto & [name, pair] : commands)
+    for (const auto & [interface_name, pair] : commands)
     {
       const auto & [value, index] = pair;
       if (!command_interfaces_[index].set_value(value))
       {
         RCLCPP_ERROR(
-          get_node()->get_logger(), "%s: Failed to set the command state for %s",
-          output_prefix.c_str(), command_interfaces_[index].get_name().c_str());
+          get_node()->get_logger(), "%s - %s: Failed to set the command state for %s", name, step,
+          command_interfaces_[index].get_name().c_str());
         all_successful = false;
       }
     }
@@ -516,8 +518,8 @@ bool GpioToolController::set_commands(
   if (all_successful)
   {
     RCLCPP_DEBUG(
-      get_node()->get_logger(), "%s: Transitioning after setting commands to: %d",
-      output_prefix.c_str(), next_transition);
+      get_node()->get_logger(), "%s - %s: Transitioning after setting commands to: %d", name, step,
+      next_transition);
     // when canceling we don't continue the transition
     if (unpack_action(cycle_state_) != ToolAction::CANCELING)
     {
@@ -528,8 +530,8 @@ bool GpioToolController::set_commands(
   else
   {
     RCLCPP_ERROR(
-      get_node()->get_logger(), "%s: Error occurred when setting commands - see above for details.",
-      output_prefix.c_str());
+      get_node()->get_logger(),
+      "%s - %s: Error occurred when setting commands - see above for details.", name, step);
     transition_from_cycle_state(
       pack_action_transition(unpack_action(cycle_state_), GPIOToolTransition::HALTED));
   }
@@ -538,21 +540,20 @@ bool GpioToolController::set_commands(
 }
 
 bool GpioToolController::check_states(
-  const rclcpp::Time & current_time,
-  const std::unordered_map<std::string, std::pair<double, size_t>> & states,
-  const std::string & output_prefix, const uint8_t next_transition, const bool warning_output)
+  const rclcpp::Time & current_time, const InterfaceMap & states, const char * name,
+  const char * step, const uint8_t next_transition, const bool warning_output)
 {
   bool all_correct = true;
   if (!states.empty())  // only check the states if they are present
   {
-    for (const auto & [name, pair] : states)
+    for (const auto & [interface_name, pair] : states)
     {
       const auto & [value, index] = pair;
       RCLCPP_DEBUG(
         get_node()->get_logger(),
-        "%s: Looking for state interface '%s' on index %zu, and state size is %zu, and "
+        "%s - %s: Looking for state interface '%s' on index %zu, and state size is %zu, and "
         "state_interface size is %zu",
-        output_prefix.c_str(), state_interfaces_.at(index).get_name().c_str(), index, states.size(),
+        name, step, state_interfaces_.at(index).get_name().c_str(), index, states.size(),
         state_interfaces_.size());
       const double current_state_value =
         state_interfaces_.at(index).get_optional<double>().value_or(
@@ -561,7 +562,7 @@ bool GpioToolController::check_states(
       {
         RCLCPP_WARN_EXPRESSION(
           get_node()->get_logger(), warning_output,
-          "%s: State value for %s doesn't match. Is %.2f, expected %.2f", output_prefix.c_str(),
+          "%s - %s: State value for %s doesn't match. Is %.2f, expected %.2f", name, step,
           state_interfaces_.at(index).get_name().c_str(), current_state_value, value);
         all_correct = false;
       }
@@ -571,8 +572,8 @@ bool GpioToolController::check_states(
   if (all_correct)
   {
     RCLCPP_DEBUG(
-      get_node()->get_logger(), "%s: Transitioning after reaching state to: %d",
-      output_prefix.c_str(), next_transition);
+      get_node()->get_logger(), "%s - %s: Transitioning after reaching state to: %d", name, step,
+      next_transition);
     // when canceling we don't continue transition
     if (unpack_action(cycle_state_) != ToolAction::CANCELING)
     {
@@ -580,13 +581,16 @@ bool GpioToolController::check_states(
         pack_action_transition(unpack_action(cycle_state_), next_transition));
     }
   }
-  else if ((current_time - state_change_start_).seconds() > params_.timeout)
+  // when canceling we are already halted, there is nothing to time out
+  else if (
+    unpack_action(cycle_state_) != ToolAction::CANCELING &&
+    (current_time - state_change_start_).seconds() > params_.timeout)
   {
     RCLCPP_ERROR(
       get_node()->get_logger(),
-      "%s: Tool didin't reached target state within %.2f seconds. Try resetting the tool using "
-      "'~/reset_halted' service. After that set sensible state.",
-      output_prefix.c_str(), params_.timeout);
+      "%s - %s: Tool did not reach the target state within %.2f seconds. Try resetting the tool "
+      "using '~/reset_halted' service. After that set sensible state.",
+      name, step, params_.timeout);
     transition_from_cycle_state(
       pack_action_transition(unpack_action(cycle_state_), GPIOToolTransition::HALTED));
   }
@@ -596,9 +600,9 @@ bool GpioToolController::check_states(
 
 void GpioToolController::check_tool_state_and_switch(
   const rclcpp::Time & current_time, const ToolTransitionIOs & ios,
-  std::vector<double> & joint_states, const size_t joint_states_start_index,
-  const std::string & output_prefix, const uint8_t next_transition,
-  std::string & target_and_found_state_name, const bool warning_output)
+  std::vector<double> & joint_states, const size_t joint_states_start_index, const char * name,
+  const char * step, const uint8_t next_transition, std::string & target_and_found_state_name,
+  const bool warning_output)
 {
   for (const auto & [state_name, states] : ios.states)
   {
@@ -609,14 +613,15 @@ void GpioToolController::check_tool_state_and_switch(
     }
     RCLCPP_DEBUG(
       get_node()->get_logger(),
-      "%s: Checking state '%s' for tool. States _%s_ exist. Used number of state interfaces %zu.",
-      output_prefix.c_str(), state_name.c_str(), (states.size() ? "do" : "do not"), states.size());
+      "%s - %s: Checking state '%s' for tool. States _%s_ exist. Used number of state interfaces "
+      "%zu.",
+      name, step, state_name.c_str(), (states.size() ? "do" : "do not"), states.size());
 
-    if (check_states(current_time, states, output_prefix, next_transition, warning_output))
+    if (check_states(current_time, states, name, step, next_transition, warning_output))
     {
       RCLCPP_DEBUG(
-        get_node()->get_logger(), "%s: SUCCESS! state '%s' for tool is confirmed!",
-        output_prefix.c_str(), state_name.c_str());
+        get_node()->get_logger(), "%s - %s: SUCCESS! state '%s' for tool is confirmed!", name, step,
+        state_name.c_str());
       target_and_found_state_name = state_name;
       const auto & js_val = ios.states_joint_states.at(state_name);
       if (joint_states_start_index + js_val.size() <= joint_states.size())
@@ -629,9 +634,9 @@ void GpioToolController::check_tool_state_and_switch(
       {
         RCLCPP_ERROR(
           get_node()->get_logger(),
-          "%s - CHECK_STATE: Joint states size (%zu) is not enough to copy the values for state "
+          "%s - %s: Joint states size (%zu) is not enough to copy the values for state "
           "'%s' (size: %zu) from starting index %zu.",
-          output_prefix.c_str(), joint_states.size(), state_name.c_str(), js_val.size(),
+          name, step, joint_states.size(), state_name.c_str(), js_val.size(),
           joint_states_start_index);
       }
       break;
@@ -672,17 +677,17 @@ void GpioToolController::handle_tool_state_transition(
         transition_time_updated_.store(true);
       }
       set_commands(
-        ios.set_before_commands.at(target_state), target_state + " - SET_BEFORE_COMMAND",
+        ios.set_before_commands.at(target_state), target_state.c_str(), "SET_BEFORE_COMMAND",
         GPIOToolTransition::CHECK_BEFORE_COMMAND);
       break;
     case GPIOToolTransition::CHECK_BEFORE_COMMAND:
       check_states(
-        current_time, ios.set_before_states.at(target_state),
-        target_state + " - CHECK_BEFORE_COMMAND", GPIOToolTransition::SET_COMMAND);
+        current_time, ios.set_before_states.at(target_state), target_state.c_str(),
+        "CHECK_BEFORE_COMMAND", GPIOToolTransition::SET_COMMAND);
       break;
     case GPIOToolTransition::SET_COMMAND:
       set_commands(
-        ios.commands.at(target_state), target_state + " - SET_COMMAND",
+        ios.commands.at(target_state), target_state.c_str(), "SET_COMMAND",
         GPIOToolTransition::CHECK_COMMAND);
       break;
     case GPIOToolTransition::CHECK_COMMAND:
@@ -697,22 +702,22 @@ void GpioToolController::handle_tool_state_transition(
         current_state = target_state;
       }
       check_tool_state_and_switch(
-        current_time, ios, joint_states, joint_states_start_index,
-        target_state + " - CHECK_COMMAND", GPIOToolTransition::SET_AFTER_COMMAND, current_state);
+        current_time, ios, joint_states, joint_states_start_index, target_state.c_str(),
+        "CHECK_COMMAND", GPIOToolTransition::SET_AFTER_COMMAND, current_state);
       break;
     case GPIOToolTransition::SET_AFTER_COMMAND:
       // after the main command we can end up in arbitrary state during engaging therefore we are
       // using current state that is determined by checking the sensors.
       set_commands(
-        ios.set_after_commands.at(current_state), target_state + " - SET_AFTER_COMMAND",
+        ios.set_after_commands.at(current_state), target_state.c_str(), "SET_AFTER_COMMAND",
         GPIOToolTransition::CHECK_AFTER_COMMAND);
       break;
 
     case GPIOToolTransition::CHECK_AFTER_COMMAND:
       if (
         check_states(
-          current_time, ios.set_after_states.at(current_state),
-          target_state + " - CHECK_AFTER_COMMAND", GPIOToolTransition::IDLE))
+          current_time, ios.set_after_states.at(current_state), target_state.c_str(),
+          "CHECK_AFTER_COMMAND", GPIOToolTransition::IDLE))
       {
         finish_transition_to_state = true;
       }
@@ -1411,23 +1416,21 @@ void GpioToolController::check_tool_state(
 {
   std::string current_state = "";
   check_tool_state_and_switch(
-    current_time, disengaged_gpios_, joint_states_values_, 0,
-    params_.disengaged.name + " - CHECK STATES", GPIOToolTransition::IDLE, current_state,
-    warning_output);
+    current_time, disengaged_gpios_, joint_states_values_, 0, params_.disengaged.name.c_str(),
+    "CHECK STATES", GPIOToolTransition::IDLE, current_state, warning_output);
   if (current_state.empty())
   {
     check_tool_state_and_switch(
-      current_time, engaged_gpios_, joint_states_values_, 0,
-      params_.engaged.name + " - CHECK STATES", GPIOToolTransition::IDLE, current_state,
-      warning_output);
+      current_time, engaged_gpios_, joint_states_values_, 0, params_.engaged.name.c_str(),
+      "CHECK STATES", GPIOToolTransition::IDLE, current_state, warning_output);
   }
 
   current_state_.set(current_state);
 
   if (current_state.empty())
   {
-    RCLCPP_ERROR(
-      get_node()->get_logger(),
+    RCLCPP_ERROR_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
       "Tool state can not be determined, triggering CANCELING action and HALTED transition.");
     transition_from_cycle_state(
       pack_action_transition(ToolAction::CANCELING, unpack_transition(cycle_state_)));
@@ -1438,15 +1441,15 @@ void GpioToolController::check_tool_state(
     std::string current_configuration = "";
     check_tool_state_and_switch(
       current_time, reconfigure_gpios_, joint_states_values_, params_.engaged_joints.size(),
-      "reconfigure - CHECK STATES", GPIOToolTransition::IDLE, current_configuration,
+      "reconfigure", "CHECK STATES", GPIOToolTransition::IDLE, current_configuration,
       warning_output);
 
     current_configuration_.set(current_configuration);
 
     if (current_configuration.empty())
     {
-      RCLCPP_ERROR(
-        get_node()->get_logger(),
+      RCLCPP_ERROR_THROTTLE(
+        get_node()->get_logger(), *get_node()->get_clock(), 1000,
         "Tool configuration can not be determined, triggering CANCELING action and HALTED "
         "transition.");
       transition_from_cycle_state(
