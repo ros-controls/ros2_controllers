@@ -16,6 +16,8 @@
 
 #include <chrono>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -332,6 +334,35 @@ TEST_F(
   auto cmd_if_conf = controller_->command_interface_configuration();
   ASSERT_THAT(cmd_if_conf.names, SizeIs(left_wheel_names.size() + right_wheel_names.size()));
   EXPECT_EQ(cmd_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
+}
+
+TEST_F(TestDiffDriveController, configure_cleanup_configure_same_interfaces)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+
+  const auto get_names = [](const auto & interfaces)
+  {
+    std::vector<std::string> names;
+    for (const auto & itf : interfaces)
+    {
+      names.push_back(itf->get_name());
+    }
+    return names;
+  };
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  const auto ref_if_names = get_names(controller_->export_reference_interfaces());
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+  ASSERT_FALSE(ref_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(get_names(controller_->export_reference_interfaces()), ref_if_names);
 }
 
 TEST_F(TestDiffDriveController, configure_succeeds_tf_prefix_no_namespace)
@@ -903,6 +934,30 @@ TEST_F(TestDiffDriveController, activate_silently_ignores_with_unnecessary_resou
   ASSERT_TRUE(activate_succeeds(controller_));
 }
 
+TEST_F(TestDiffDriveController, deactivate_halt_retries_until_command_interface_is_free)
+{
+  ASSERT_EQ(
+    InitController(
+      left_wheel_names, right_wheel_names,
+      {rclcpp::Parameter("wheel_separation", 0.4), rclcpp::Parameter("wheel_radius", 0.1)}),
+    controller_interface::return_type::OK);
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  assignResourcesPosFeedback();
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_TRUE(left_wheel_vel_cmd_->set_value(1.0));
+
+  // Hold the lock longer than the default number of set_value() tries takes,
+  // halting must not give up and leave the wheel moving.
+  std::unique_lock<std::shared_mutex> lock(left_wheel_vel_cmd_->get_mutex());
+  std::thread deactivate_thread([this]() { EXPECT_TRUE(deactivate_succeeds(controller_)); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  lock.unlock();
+  deactivate_thread.join();
+
+  EXPECT_EQ(0.0, left_wheel_vel_cmd_->get_optional().value());
+}
+
 TEST_F(TestDiffDriveController, cleanup)
 {
   ASSERT_EQ(
@@ -1145,8 +1200,8 @@ TEST_F(TestDiffDriveController, chainable_controller_chained_mode)
   // (Note: ordered_exported_reference_interfaces_ is protected, but this is
   // a FRIEND_TEST so we can use it)
   const double linear = 3.0;
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(linear);
-  controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(linear));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0));
 
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
