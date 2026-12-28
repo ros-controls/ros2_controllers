@@ -22,7 +22,7 @@ Parameters
 
 This controller uses the `generate_parameter_library <https://github.com/PickNikRobotics/generate_parameter_library>`_ to handle its parameters. The parameter `definition file located in the src folder <https://github.com/ros-controls/ros2_controllers/blob/{REPOS_FILE_BRANCH}/gpio_controllers/src/gpio_command_controller_parameters.yaml>`_ contains descriptions for all the parameters used by the controller.
 
-.. generate_parameter_library_details_gpio_command::
+.. generate_parameter_library_details::
   ../src/gpio_command_controller_parameters.yaml
 
 The controller expects at least one GPIO interface and the corresponding command interface names or state interface. However, these Command and State interfaces are optional. The controller behaves as a broadcaster when no Command Interface is present, thereby publishing the configured GPIO state interfaces if set, else the one present in the URDF.
@@ -69,7 +69,7 @@ The controller exposes a high-level *engage* / *disengage* interface and an opti
 All transitions are executed through a deterministic six-step state machine that sets commands, waits for hardware confirmation, and handles timeouts and errors safely.
 Reconfiguration (switching between physical tool configurations, e.g., jaw width) is only permitted in the *disengaged* state, unless ``enable_config_engaged`` is set to ``true``.
 
-Pluginlib-Library: gpio_controllers
+Pluginlib-Library: gpio_tool_controllers
 
 Plugin name: gpio_tool_controller/GpioToolController
 
@@ -197,12 +197,12 @@ State interfaces
 All state interface names listed in the parameter file are claimed individually.
 The full set is the union of all ``*.state.interfaces``, ``*.set_before_state.interfaces``, ``*.set_after_state.interfaces``, ``configuration_setup.*.state_interfaces``, and ``sensors_interfaces.*`` entries.
 
-Parameters
-^^^^^^^^^^
+Parameters of the gpio_tool_controller
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 This controller uses the `generate_parameter_library <https://github.com/PickNikRobotics/generate_parameter_library>`_ to handle its parameters. The `parameter definition file in the src folder <https://github.com/ros-controls/ros2_controllers/blob/{REPOS_FILE_BRANCH}/gpio_controllers/src/gpio_tool_controller.yaml>`_ contains descriptions for all the parameters used by the controller.
 
-.. generate_parameter_library_details_gpio_tool::
+.. generate_parameter_library_details::
   ../src/gpio_tool_controller.yaml
 
 Example configurations
