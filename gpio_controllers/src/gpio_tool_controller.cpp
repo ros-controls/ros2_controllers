@@ -314,13 +314,7 @@ controller_interface::CallbackReturn GpioToolController::on_configure(
     return CallbackReturn::FAILURE;
   }
 
-  if (!prepare_command_and_state_ios())
-  {
-    RCLCPP_FATAL(
-      get_node()->get_logger(),
-      "Failed to prepare command and state GPIOs. See above messages for details.");
-    return CallbackReturn::FAILURE;
-  }
+  prepare_command_and_state_ios();
 
   auto result = prepare_publishers_and_services();
   if (result != controller_interface::CallbackReturn::SUCCESS)
@@ -411,15 +405,6 @@ controller_interface::CallbackReturn GpioToolController::on_activate(
   state_change_start_ = get_node()->now();
   cycle_state_ = tool_state_.load();
   check_tool_state(state_change_start_, true);
-  // TODO(denis): update ros2_control and then enable this in this version the interfaces are not
-  // released when controller fails to activate if (current_state_.empty() ||
-  // current_configuration_.empty())
-  // {
-  //   RCLCPP_FATAL(get_node()->get_logger(), "Controller can not be started as tool state can not
-  //   be determined! Make sure the hardware is connected properly and controller's configuration is
-  //   correct, than try to activate the controller again."); return
-  //   controller_interface::CallbackReturn::FAILURE;
-  // }
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
@@ -752,182 +737,93 @@ void GpioToolController::handle_tool_state_transition(
   }
 }
 
-bool GpioToolController::prepare_command_and_state_ios()
+void GpioToolController::prepare_command_and_state_ios()
 {
-  auto parse_interfaces_from_params =
-    [&](
-      const std::vector<std::string> & interfaces, const std::vector<double> & values,
-      const std::string & param_name,
-      std::unordered_map<std::string, std::pair<double, size_t>> & ios,
-      std::unordered_set<std::string> & interface_list) -> void
+  auto parse_interfaces_from_params = [](
+                                        const std::vector<std::string> & interfaces,
+                                        const std::vector<double> & values, InterfaceMap & ios,
+                                        std::unordered_set<std::string> & interface_list)
   {
-    if (interfaces.size() != values.size())
-    {
-      RCLCPP_ERROR(
-        get_node()->get_logger(),
-        "Size of interfaces and values parameters for '%s' must be the same. "
-        "Interfaces size: %zu, Values size: %zu",
-        param_name.c_str(), interfaces.size(), values.size());
-      return;
-    }
-
-    ios.reserve(interfaces.size());
-    interface_list.reserve(interface_list.size() + interfaces.size());
-
     for (size_t i = 0; i < interfaces.size(); ++i)
     {
       if (!interfaces[i].empty())
       {
-        ios[interfaces[i]].first = values[i];
-        ios[interfaces[i]].second =
-          std::numeric_limits<size_t>::max();  // index will be set later when interfaces are
-                                               // matched with the ones from hardware info
+        // the index is set below, when all interfaces are known
+        ios[interfaces[i]] = {values[i], std::numeric_limits<size_t>::max()};
         interface_list.insert(interfaces[i]);
       }
     }
   };
 
   // Disengaged IOs
-  disengaged_gpios_.possible_states.push_back(params_.disengaged.name);
-
-  disengaged_gpios_.set_before_commands[params_.disengaged.name] =
-    std::unordered_map<std::string, std::pair<double, size_t>>();
+  const auto & disengaged = params_.disengaged;
   parse_interfaces_from_params(
-    params_.disengaged.set_before_command.interfaces, params_.disengaged.set_before_command.values,
-    "disengaged.set_before_command", disengaged_gpios_.set_before_commands[params_.disengaged.name],
-    command_if_ios_);
-
-  disengaged_gpios_.set_before_states[params_.disengaged.name] =
-    std::unordered_map<std::string, std::pair<double, size_t>>();
+    disengaged.set_before_command.interfaces, disengaged.set_before_command.values,
+    disengaged_gpios_.set_before_commands[disengaged.name], command_if_ios_);
   parse_interfaces_from_params(
-    params_.disengaged.set_before_state.interfaces, params_.disengaged.set_before_state.values,
-    "disengaged.set_before_state", disengaged_gpios_.set_before_states[params_.disengaged.name],
+    disengaged.set_before_state.interfaces, disengaged.set_before_state.values,
+    disengaged_gpios_.set_before_states[disengaged.name], state_if_ios_);
+  parse_interfaces_from_params(
+    disengaged.command.interfaces, disengaged.command.values,
+    disengaged_gpios_.commands[disengaged.name], command_if_ios_);
+  parse_interfaces_from_params(
+    disengaged.state.interfaces, disengaged.state.values, disengaged_gpios_.states[disengaged.name],
     state_if_ios_);
-
-  disengaged_gpios_.commands[params_.disengaged.name] =
-    std::unordered_map<std::string, std::pair<double, size_t>>();
   parse_interfaces_from_params(
-    params_.disengaged.command.interfaces, params_.disengaged.command.values, "disengaged.command",
-    disengaged_gpios_.commands[params_.disengaged.name], command_if_ios_);
-
-  disengaged_gpios_.states[params_.disengaged.name] =
-    std::unordered_map<std::string, std::pair<double, size_t>>();
+    disengaged.set_after_command.interfaces, disengaged.set_after_command.values,
+    disengaged_gpios_.set_after_commands[disengaged.name], command_if_ios_);
   parse_interfaces_from_params(
-    params_.disengaged.state.interfaces, params_.disengaged.state.values, "disengaged.state",
-    disengaged_gpios_.states[params_.disengaged.name], state_if_ios_);
-
-  disengaged_gpios_.states_joint_states[params_.disengaged.name] = params_.disengaged.joint_states;
-
-  disengaged_gpios_.set_after_commands[params_.disengaged.name] =
-    std::unordered_map<std::string, std::pair<double, size_t>>();
-  disengaged_gpios_.set_after_states[params_.disengaged.name] =
-    std::unordered_map<std::string, std::pair<double, size_t>>();
-
-  parse_interfaces_from_params(
-    params_.disengaged.set_after_command.interfaces, params_.disengaged.set_after_command.values,
-    "disengaged.set_after_command", disengaged_gpios_.set_after_commands[params_.disengaged.name],
-    command_if_ios_);
-  parse_interfaces_from_params(
-    params_.disengaged.set_after_state.interfaces, params_.disengaged.set_after_state.values,
-    "disengaged.set_after_state", disengaged_gpios_.set_after_states[params_.disengaged.name],
-    state_if_ios_);
+    disengaged.set_after_state.interfaces, disengaged.set_after_state.values,
+    disengaged_gpios_.set_after_states[disengaged.name], state_if_ios_);
+  disengaged_gpios_.states_joint_states[disengaged.name] = disengaged.joint_states;
 
   // Engaged IOs
-  engaged_gpios_.set_before_commands[params_.engaged.name] =
-    std::unordered_map<std::string, std::pair<double, size_t>>();
+  const auto & engaged = params_.engaged;
   parse_interfaces_from_params(
-    params_.engaged.set_before_command.interfaces, params_.engaged.set_before_command.values,
-    "engaged.set_before_command", engaged_gpios_.set_before_commands[params_.engaged.name],
+    engaged.set_before_command.interfaces, engaged.set_before_command.values,
+    engaged_gpios_.set_before_commands[engaged.name], command_if_ios_);
+  parse_interfaces_from_params(
+    engaged.set_before_state.interfaces, engaged.set_before_state.values,
+    engaged_gpios_.set_before_states[engaged.name], state_if_ios_);
+  parse_interfaces_from_params(
+    engaged.command.interfaces, engaged.command.values, engaged_gpios_.commands[engaged.name],
     command_if_ios_);
-  engaged_gpios_.set_before_states[params_.engaged.name] =
-    std::unordered_map<std::string, std::pair<double, size_t>>();
-  parse_interfaces_from_params(
-    params_.engaged.set_before_state.interfaces, params_.engaged.set_before_state.values,
-    "engaged.set_before_state", engaged_gpios_.set_before_states[params_.engaged.name],
-    state_if_ios_);
-  engaged_gpios_.commands[params_.engaged.name] =
-    std::unordered_map<std::string, std::pair<double, size_t>>();
-  parse_interfaces_from_params(
-    params_.engaged.command.interfaces, params_.engaged.command.values, "engaged.command",
-    engaged_gpios_.commands[params_.engaged.name], command_if_ios_);
-
-  engaged_gpios_.possible_states = params_.possible_engaged_states;
   for (const auto & state : params_.possible_engaged_states)
   {
-    engaged_gpios_.states[state] = std::unordered_map<std::string, std::pair<double, size_t>>();
+    const auto & info = engaged.states.possible_engaged_states_map.at(state);
     parse_interfaces_from_params(
-      params_.engaged.states.possible_engaged_states_map.at(state).interfaces,
-      params_.engaged.states.possible_engaged_states_map.at(state).values,
-      "engaged.states." + state, engaged_gpios_.states[state], state_if_ios_);
-
-    engaged_gpios_.states_joint_states[state] =
-      params_.engaged.states.possible_engaged_states_map.at(state).joint_states;
-
-    engaged_gpios_.set_after_commands[state] =
-      std::unordered_map<std::string, std::pair<double, size_t>>();
-    engaged_gpios_.set_after_states[state] =
-      std::unordered_map<std::string, std::pair<double, size_t>>();
+      info.interfaces, info.values, engaged_gpios_.states[state], state_if_ios_);
     parse_interfaces_from_params(
-      params_.engaged.states.possible_engaged_states_map.at(state).set_after_command_interfaces,
-      params_.engaged.states.possible_engaged_states_map.at(state).set_after_command_values,
-      "engaged.set_after_command." + state, engaged_gpios_.set_after_commands[state],
-      command_if_ios_);
+      info.set_after_command_interfaces, info.set_after_command_values,
+      engaged_gpios_.set_after_commands[state], command_if_ios_);
     parse_interfaces_from_params(
-      params_.engaged.states.possible_engaged_states_map.at(state).set_after_state_interfaces,
-      params_.engaged.states.possible_engaged_states_map.at(state).set_after_state_values,
-      "engaged.set_after_state." + state, engaged_gpios_.set_after_states[state], state_if_ios_);
+      info.set_after_state_interfaces, info.set_after_state_values,
+      engaged_gpios_.set_after_states[state], state_if_ios_);
+    engaged_gpios_.states_joint_states[state] = info.joint_states;
   }
 
   // Configurations IOs
-  reconfigure_gpios_.possible_states = params_.configurations;
-  for (const auto & state : reconfigure_gpios_.possible_states)
+  for (const auto & state : params_.configurations)
   {
-    reconfigure_gpios_.set_before_commands[state] =
-      std::unordered_map<std::string, std::pair<double, size_t>>();
+    const auto & info = params_.configuration_setup.configurations_map.at(state);
     parse_interfaces_from_params(
-      params_.configuration_setup.configurations_map.at(state).set_before_command_interfaces,
-      params_.configuration_setup.configurations_map.at(state).set_before_command_values,
-      "reconfigure.set_before_command." + state, reconfigure_gpios_.set_before_commands[state],
+      info.set_before_command_interfaces, info.set_before_command_values,
+      reconfigure_gpios_.set_before_commands[state], command_if_ios_);
+    parse_interfaces_from_params(
+      info.set_before_state_interfaces, info.set_before_state_values,
+      reconfigure_gpios_.set_before_states[state], state_if_ios_);
+    parse_interfaces_from_params(
+      info.command_interfaces, info.command_values, reconfigure_gpios_.commands[state],
       command_if_ios_);
-
-    reconfigure_gpios_.set_before_states[state] =
-      std::unordered_map<std::string, std::pair<double, size_t>>();
     parse_interfaces_from_params(
-      params_.configuration_setup.configurations_map.at(state).set_before_state_interfaces,
-      params_.configuration_setup.configurations_map.at(state).set_before_state_values,
-      "reconfigure.set_before_state." + state, reconfigure_gpios_.set_before_states[state],
-      state_if_ios_);
-
-    reconfigure_gpios_.commands[state] =
-      std::unordered_map<std::string, std::pair<double, size_t>>();
+      info.state_interfaces, info.state_values, reconfigure_gpios_.states[state], state_if_ios_);
     parse_interfaces_from_params(
-      params_.configuration_setup.configurations_map.at(state).command_interfaces,
-      params_.configuration_setup.configurations_map.at(state).command_values,
-      "reconfigure.command." + state, reconfigure_gpios_.commands[state], command_if_ios_);
-
-    reconfigure_gpios_.states[state] = std::unordered_map<std::string, std::pair<double, size_t>>();
+      info.set_after_command_interfaces, info.set_after_command_values,
+      reconfigure_gpios_.set_after_commands[state], command_if_ios_);
     parse_interfaces_from_params(
-      params_.configuration_setup.configurations_map.at(state).state_interfaces,
-      params_.configuration_setup.configurations_map.at(state).state_values,
-      "reconfigure.state." + state, reconfigure_gpios_.states[state], state_if_ios_);
-
-    reconfigure_gpios_.states_joint_states[state] =
-      params_.configuration_setup.configurations_map.at(state).joint_states;
-
-    reconfigure_gpios_.set_after_commands[state] =
-      std::unordered_map<std::string, std::pair<double, size_t>>();
-    parse_interfaces_from_params(
-      params_.configuration_setup.configurations_map.at(state).set_after_command_interfaces,
-      params_.configuration_setup.configurations_map.at(state).set_after_command_values,
-      "reconfigure.set_after_command." + state, reconfigure_gpios_.set_after_commands[state],
-      command_if_ios_);
-    reconfigure_gpios_.set_after_states[state] =
-      std::unordered_map<std::string, std::pair<double, size_t>>();
-    parse_interfaces_from_params(
-      params_.configuration_setup.configurations_map.at(state).set_after_state_interfaces,
-      params_.configuration_setup.configurations_map.at(state).set_after_state_values,
-      "reconfigure.set_after_state." + state, reconfigure_gpios_.set_after_states[state],
-      state_if_ios_);
+      info.set_after_state_interfaces, info.set_after_state_values,
+      reconfigure_gpios_.set_after_states[state], state_if_ios_);
+    reconfigure_gpios_.states_joint_states[state] = info.joint_states;
   }
 
   for (const auto & [name, data] : params_.sensors_interfaces.tool_specific_sensors_map)
@@ -935,74 +831,29 @@ bool GpioToolController::prepare_command_and_state_ios()
     state_if_ios_.insert(data.interface);
   }
 
-  auto store_indices_of_interfaces =
-    [&](
-      std::unordered_map<std::string, std::pair<double, size_t>> & ios_map,
-      const std::unordered_set<std::string> & interfaces) -> bool
+  auto store_indices_of_interfaces = [](
+                                       std::unordered_map<std::string, InterfaceMap> & ios_by_state,
+                                       const std::unordered_set<std::string> & interfaces)
   {
-    for (auto & [itf_name, pair] : ios_map)
+    for (auto & [state, ios] : ios_by_state)
     {
-      auto & [value, index] = pair;
-      auto it = std::find(interfaces.begin(), interfaces.end(), itf_name);
-      if (it != interfaces.end())
+      for (auto & [name, value_and_index] : ios)
       {
-        index = static_cast<size_t>(std::distance(interfaces.begin(), it));
-      }
-      else
-      {
-        RCLCPP_ERROR(
-          get_node()->get_logger(), "Interface '%s' not found in the list of interfaces.",
-          itf_name.c_str());
-        return false;
+        value_and_index.second =
+          static_cast<size_t>(std::distance(interfaces.begin(), interfaces.find(name)));
       }
     }
-    return true;
   };
 
-  bool ret = true;
-
-  // Disengaged IOs
-  ret &= store_indices_of_interfaces(
-    disengaged_gpios_.set_before_commands[params_.disengaged.name], command_if_ios_);
-  ret &= store_indices_of_interfaces(
-    disengaged_gpios_.set_before_states[params_.disengaged.name], state_if_ios_);
-  ret &= store_indices_of_interfaces(
-    disengaged_gpios_.commands[params_.disengaged.name], command_if_ios_);
-  ret &=
-    store_indices_of_interfaces(disengaged_gpios_.states[params_.disengaged.name], state_if_ios_);
-  ret &= store_indices_of_interfaces(
-    disengaged_gpios_.set_after_commands[params_.disengaged.name], command_if_ios_);
-  ret &= store_indices_of_interfaces(
-    disengaged_gpios_.set_after_states[params_.disengaged.name], state_if_ios_);
-
-  // Engaged IOs
-  ret &= store_indices_of_interfaces(
-    engaged_gpios_.set_before_commands[params_.engaged.name], command_if_ios_);
-  ret &= store_indices_of_interfaces(
-    engaged_gpios_.set_before_states[params_.engaged.name], state_if_ios_);
-  ret &=
-    store_indices_of_interfaces(engaged_gpios_.commands[params_.engaged.name], command_if_ios_);
-  for (const auto & state : params_.possible_engaged_states)
+  for (auto * gpios : {&disengaged_gpios_, &engaged_gpios_, &reconfigure_gpios_})
   {
-    ret &= store_indices_of_interfaces(engaged_gpios_.states[state], state_if_ios_);
-    ret &= store_indices_of_interfaces(engaged_gpios_.set_after_commands[state], command_if_ios_);
-    ret &= store_indices_of_interfaces(engaged_gpios_.set_after_states[state], state_if_ios_);
+    store_indices_of_interfaces(gpios->set_before_commands, command_if_ios_);
+    store_indices_of_interfaces(gpios->set_before_states, state_if_ios_);
+    store_indices_of_interfaces(gpios->commands, command_if_ios_);
+    store_indices_of_interfaces(gpios->states, state_if_ios_);
+    store_indices_of_interfaces(gpios->set_after_commands, command_if_ios_);
+    store_indices_of_interfaces(gpios->set_after_states, state_if_ios_);
   }
-
-  // Reconfigure IOs
-  for (const auto & state : reconfigure_gpios_.possible_states)
-  {
-    ret &=
-      store_indices_of_interfaces(reconfigure_gpios_.set_before_commands[state], command_if_ios_);
-    ret &= store_indices_of_interfaces(reconfigure_gpios_.set_before_states[state], state_if_ios_);
-    ret &= store_indices_of_interfaces(reconfigure_gpios_.commands[state], command_if_ios_);
-    ret &= store_indices_of_interfaces(reconfigure_gpios_.states[state], state_if_ios_);
-    ret &=
-      store_indices_of_interfaces(reconfigure_gpios_.set_after_commands[state], command_if_ios_);
-    ret &= store_indices_of_interfaces(reconfigure_gpios_.set_after_states[state], state_if_ios_);
-  }
-
-  return ret;
 }
 
 ToolAction GpioToolController::tool_action() const { return unpack_action(tool_state_.load()); }
@@ -1333,23 +1184,6 @@ controller_interface::CallbackReturn GpioToolController::prepare_publishers_and_
       e.what());
     return controller_interface::CallbackReturn::ERROR;
   }
-
-  if (!params_.engaged.name.empty() || !params_.disengaged.name.empty())
-  {
-    RCLCPP_INFO(get_node()->get_logger(), "Engaged or Disengaged states are empty.");
-  }
-
-  // if (joint_states_values_.size() == 0)
-  // {
-  //   RCLCPP_DEBUG(
-  //     get_node()->get_logger(),
-  //     "Joint states values are empty, resizing to match the number (%zu) of engaged and
-  //     configuration joints. This should not happen here, as the joint states should be set in the
-  //     configure method.", params_.engaged_joints.size() + params_.configuration_joints.size());
-  //   joint_states_values_.resize(
-  //     params_.engaged_joints.size() + params_.configuration_joints.size(),
-  //     std::numeric_limits<double>::quiet_NaN());
-  // }
 
   if (joint_states_need_publishing_)
   {

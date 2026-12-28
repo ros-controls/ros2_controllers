@@ -37,7 +37,6 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "rclcpp_lifecycle/node_interfaces/lifecycle_node_interface.hpp"
 #include "rclcpp_lifecycle/state.hpp"
-#include "realtime_tools/realtime_buffer.hpp"
 #include "realtime_tools/realtime_publisher.hpp"
 #include "realtime_tools/realtime_thread_safe_box.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
@@ -139,25 +138,19 @@ public:
 protected:
   gpio_tool_controller::Params params_;
 
+  // Interface name -> (value, index in command_interfaces_ or state_interfaces_)
+  using InterfaceMap = std::unordered_map<std::string, std::pair<double, size_t>>;
+
+  // All maps use the state name as key
   struct ToolTransitionIOs
   {
-    std::vector<std::string> possible_states;
-
-    std::unordered_map<std::string, std::unordered_map<std::string, std::pair<double, size_t>>>
-      set_before_commands;
-    std::unordered_map<std::string, std::unordered_map<std::string, std::pair<double, size_t>>>
-      set_before_states;
-
-    std::unordered_map<std::string, std::unordered_map<std::string, std::pair<double, size_t>>>
-      commands;
-
-    std::unordered_map<std::string, std::unordered_map<std::string, std::pair<double, size_t>>>
-      states;
+    std::unordered_map<std::string, InterfaceMap> set_before_commands;
+    std::unordered_map<std::string, InterfaceMap> set_before_states;
+    std::unordered_map<std::string, InterfaceMap> commands;
+    std::unordered_map<std::string, InterfaceMap> states;
     std::unordered_map<std::string, std::vector<double>> states_joint_states;
-    std::unordered_map<std::string, std::unordered_map<std::string, std::pair<double, size_t>>>
-      set_after_commands;
-    std::unordered_map<std::string, std::unordered_map<std::string, std::pair<double, size_t>>>
-      set_after_states;
+    std::unordered_map<std::string, InterfaceMap> set_after_commands;
+    std::unordered_map<std::string, InterfaceMap> set_after_states;
   };
 
   ToolTransitionIOs disengaged_gpios_;
@@ -303,9 +296,8 @@ private:
 
   /**
    * @brief Prepares the command and state IOs.
-   * \returns true if successful, false otherwise. Check the output if error has happened.
    */
-  bool prepare_command_and_state_ios();
+  void prepare_command_and_state_ios();
 
   // Clears all data that on_configure() fills.
   void reset_configured_data();
@@ -353,11 +345,6 @@ private:
     const std::string & output_prefix, const uint8_t next_transition,
     const bool warning_output = false);
 
-  std::vector<std::string> configurations_list_;
-  std::vector<gpio_tool_controller::Params::ConfigurationSetup::MapConfigurations> config_map_;
-  std::string configuration_key_;
-  std::string closed_state_name_;
-  std::vector<std::string>::iterator config_index_;
   rclcpp::CallbackGroup::SharedPtr disengaging_service_callback_group_;
   rclcpp::CallbackGroup::SharedPtr engaging_service_callback_group_;
   rclcpp::CallbackGroup::SharedPtr reconfigure_service_callback_group_;
