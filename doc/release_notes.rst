@@ -8,6 +8,7 @@ This list summarizes important changes between Kilted Kaiju (previous) and Lyric
 battery_state_broadcaster
 *************************
 * 🚀 The battery_state_broadcaster was added 🎉 (`#1888 <https://github.com/ros-controls/ros2_controllers/pull/1888>`_).
+* Fixed ``capacity`` and ``design_capacity`` in ``~/battery_state`` resetting to ``0.0`` after deactivating and reactivating the broadcaster.
 
 state_interfaces_broadcaster
 *********************************
@@ -72,6 +73,7 @@ pid_controller
 **************
 * Added parameter ``set_current_state_as_first_setpoint`` (default: true) to set the current state as the first setpoint when the controller is activated, helping to avoid large initial errors and sudden jumps in control output. (`#2205 <https://github.com/ros-controls/ros2_controllers/pull/2205>`_).
 * Added parameter ``reset_commands_at_deactivation`` (default: false) to reset the commands to 0.0 when the controller is deactivated. (`#2602 <https://github.com/ros-controls/ros2_controllers/pull/2602>`_).
+* Made parameter ``use_external_measured_states`` read-only so it cannot be changed after initialization (`#2890 <https://github.com/ros-controls/ros2_controllers/issues/2890>`_).
 
 steering_controllers_library
 *****************************
