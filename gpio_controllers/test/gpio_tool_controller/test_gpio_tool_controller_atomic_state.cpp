@@ -24,8 +24,8 @@ TEST_F(GpioToolControllerTest, UncontestedAdvanceSucceeds)
   controller_->set_state(ToolAction::IDLE, GPIOToolTransition::IDLE);
   uint16_t expected = controller_->get_packed_state();
 
-  const bool advanced =
-    controller_->try_advance(expected, ToolAction::ENGAGING, GPIOToolTransition::SET_BEFORE_COMMAND);
+  const bool advanced = controller_->try_advance(
+    expected, ToolAction::ENGAGING, GPIOToolTransition::SET_BEFORE_COMMAND);
 
   EXPECT_TRUE(advanced);
   EXPECT_EQ(controller_->get_current_action(), ToolAction::ENGAGING);
