@@ -222,6 +222,27 @@ TEST_P(TrajectoryControllerTestParameterized, cleanup_after_configure)
   executor.cancel();
 }
 
+TEST_P(TrajectoryControllerTestParameterized, configure_cleanup_configure_same_interfaces)
+{
+  rclcpp::executors::MultiThreadedExecutor executor;
+  SetUpTrajectoryController(executor);
+
+  ASSERT_TRUE(configure_succeeds(traj_controller_));
+  const auto cmd_if_names = traj_controller_->command_interface_configuration().names;
+  const auto state_if_names = traj_controller_->state_interface_configuration().names;
+  const auto num_pids = traj_controller_->get_pids().size();
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(traj_controller_));
+  ASSERT_TRUE(configure_succeeds(traj_controller_));
+  EXPECT_EQ(traj_controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(traj_controller_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(traj_controller_->get_pids().size(), num_pids);
+
+  executor.cancel();
+}
+
 TEST_P(TrajectoryControllerTestParameterized, correct_initialization_using_parameters)
 {
   rclcpp::executors::MultiThreadedExecutor executor;
@@ -670,10 +691,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_tru
   {
     traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
     EXPECT_NEAR(error.positions[i], 0., EPS);
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], 0., EPS);
@@ -705,10 +723,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_tru
       EXPECT_NEAR(error.positions[i], desired.positions[i] - current.positions[i], EPS);
     }
 
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], desired.velocities[i] - current.velocities[i], EPS);
@@ -719,6 +734,17 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_tru
     {
       // expect: error.accelerations = desired.accelerations - current.accelerations;
       EXPECT_NEAR(error.accelerations[i], desired.accelerations[i] - current.accelerations[i], EPS);
+    }
+  }
+
+  // empty desired velocities should yield zero velocity error without out-of-bounds access
+  desired.velocities.clear();
+  for (size_t i = 0; i < n_joints; ++i)
+  {
+    traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
+    if (traj_controller_->has_velocity_state_interface())
+    {
+      EXPECT_NEAR(error.velocities[i], 0., EPS);
     }
   }
 
@@ -760,10 +786,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_fal
   {
     traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
     EXPECT_NEAR(error.positions[i], 0., EPS);
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], 0., EPS);
@@ -786,10 +809,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_fal
   {
     traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
     EXPECT_NEAR(error.positions[i], desired.positions[i] - current.positions[i], EPS);
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], desired.velocities[i] - current.velocities[i], EPS);
@@ -800,6 +820,17 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_fal
     {
       // expect: error.accelerations = desired.accelerations - current.accelerations;
       EXPECT_NEAR(error.accelerations[i], desired.accelerations[i] - current.accelerations[i], EPS);
+    }
+  }
+
+  // empty desired velocities should yield zero velocity error without out-of-bounds access
+  desired.velocities.clear();
+  for (size_t i = 0; i < n_joints; ++i)
+  {
+    traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
+    if (traj_controller_->has_velocity_state_interface())
+    {
+      EXPECT_NEAR(error.velocities[i], 0., EPS);
     }
   }
 
@@ -1524,10 +1555,7 @@ TEST_P(TrajectoryControllerTestParameterized, velocity_error)
     EXPECT_EQ(state_feedback.velocities, INITIAL_VEL_JOINTS);
   }
   // is the velocity error correct?
-  if (
-    traj_controller_->use_closed_loop_pid_adapter()  // always needed for PID controller
-    || (traj_controller_->has_velocity_state_interface() &&
-        traj_controller_->has_velocity_command_interface()))
+  if (traj_controller_->has_velocity_state_interface())
   {
     // don't check against a value, because spline interpolation might overshoot depending on
     // interface combinations
