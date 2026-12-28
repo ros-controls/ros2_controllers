@@ -30,7 +30,7 @@
   <depend>control_toolbox</depend>
   <depend>controller_interface</depend>
   <build_depend>generate_parameter_library</build_depend>
-  <depend condition="$ROS_DISTRO != humble and $ROS_DISTRO != jazzy">generate_parameter_library_runtime_cpp</depend>
+  <depend condition="$ROS_DISTRO > jazzy">generate_parameter_library_runtime_cpp</depend>
   <depend>geometry_msgs</depend>
   <depend>hardware_interface</depend>
   <depend>kinematics_interface</depend>
