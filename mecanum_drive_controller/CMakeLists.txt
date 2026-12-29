@@ -11,7 +11,6 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   control_toolbox
   controller_interface
   hardware_interface
-  generate_parameter_library
   nav_msgs
   pluginlib
   rclcpp
@@ -27,6 +26,8 @@ find_package(backward_ros REQUIRED)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+# only needed at build time, so it is not exported to downstream packages
+find_package(generate_parameter_library REQUIRED)
 
 # get include dirs from control_toolbox for the custom validators
 get_target_property(TB_INCLUDE_DIRS control_toolbox::rate_limiter_parameters INTERFACE_INCLUDE_DIRECTORIES)

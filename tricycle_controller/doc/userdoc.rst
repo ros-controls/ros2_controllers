@@ -5,6 +5,11 @@
 tricycle_controller
 =====================
 
+.. warning::
+
+    This controller is deprecated and will be removed with the ROS 2 Makoa Mata-Mata release. Please use the :ref:`tricycle_steering_controller_userdoc` instead.
+    See the :doc:`migration guide <../../doc/migration>` for the necessary changes.
+
 Controller for mobile robots with a single double-actuated wheel, including traction and steering. An example is a tricycle robot with the actuated wheel in the front and two trailing wheels on the rear axle.
 
 Input for control are robot base_link twist commands which are translated to traction and steering
