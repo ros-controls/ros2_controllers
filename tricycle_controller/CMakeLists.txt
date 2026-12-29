@@ -10,7 +10,6 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   builtin_interfaces
   controller_interface
   geometry_msgs
-  generate_parameter_library
   hardware_interface
   nav_msgs
   pluginlib
@@ -28,6 +27,8 @@ find_package(backward_ros REQUIRED)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+# only needed at build time, so it is not exported to downstream packages
+find_package(generate_parameter_library REQUIRED)
 add_compile_definitions(RCPPUTILS_VERSION_MAJOR=${rcpputils_VERSION_MAJOR})
 add_compile_definitions(RCPPUTILS_VERSION_MINOR=${rcpputils_VERSION_MINOR})
 
@@ -88,6 +89,12 @@ if(BUILD_TESTING)
   ament_add_gmock(test_traction_limiter
     test/test_traction_limiter.cpp)
   target_link_libraries(test_traction_limiter
+    tricycle_controller
+  )
+
+  ament_add_gmock(test_steering_limiter
+    test/test_steering_limiter.cpp)
+  target_link_libraries(test_steering_limiter
     tricycle_controller
   )
 endif()

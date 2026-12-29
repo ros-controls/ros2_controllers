@@ -9,7 +9,6 @@ export_windows_symbols()
 set(THIS_PACKAGE_INCLUDE_DEPENDS
   controller_interface
   hardware_interface
-  generate_parameter_library
   pluginlib
   rclcpp
   rclcpp_lifecycle
@@ -23,6 +22,8 @@ find_package(backward_ros REQUIRED)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+# only needed at build time, so it is not exported to downstream packages
+find_package(generate_parameter_library REQUIRED)
 add_compile_definitions(RCPPUTILS_VERSION_MAJOR=${rcpputils_VERSION_MAJOR})
 add_compile_definitions(RCPPUTILS_VERSION_MINOR=${rcpputils_VERSION_MINOR})
 
@@ -67,10 +68,18 @@ if(BUILD_TESTING)
   )
 
   add_rostest_with_parameters_gmock(
-    test_tricycle_steering_controller test/test_tricycle_steering_controller.cpp
+    test_tricycle_steering_controller_dual_traction
+    test/test_tricycle_steering_controller_dual_traction.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test/tricycle_steering_controller_params.yaml)
-  target_include_directories(test_tricycle_steering_controller PRIVATE include)
-  target_link_libraries(test_tricycle_steering_controller tricycle_steering_controller)
+  target_include_directories(test_tricycle_steering_controller_dual_traction PRIVATE include)
+  target_link_libraries(test_tricycle_steering_controller_dual_traction tricycle_steering_controller)
+
+  add_rostest_with_parameters_gmock(
+    test_tricycle_steering_controller_single_traction
+    test/test_tricycle_steering_controller_single_traction.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/tricycle_steering_controller_params.yaml)
+  target_include_directories(test_tricycle_steering_controller_single_traction PRIVATE include)
+  target_link_libraries(test_tricycle_steering_controller_single_traction tricycle_steering_controller)
 
   add_rostest_with_parameters_gmock(
     test_tricycle_steering_controller_preceding test/test_tricycle_steering_controller_preceding.cpp
