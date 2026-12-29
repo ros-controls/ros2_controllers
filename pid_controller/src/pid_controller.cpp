@@ -17,9 +17,11 @@
 
 #include "pid_controller/pid_controller.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "angles/angles.h"
@@ -172,7 +174,7 @@ controller_interface::CallbackReturn PidController::on_configure(
   if (params_.use_external_measured_states)
   {
     auto measured_state_callback =
-      [&](const std::shared_ptr<ControllerMeasuredStateMsg> state_msg) -> void
+      [&](const std::shared_ptr<const ControllerMeasuredStateMsg> state_msg) -> void
     {
       if (state_msg->dof_names.size() != reference_and_state_dof_names_.size())
       {
@@ -251,58 +253,40 @@ controller_interface::CallbackReturn PidController::on_configure(
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
-void PidController::reference_callback(const std::shared_ptr<ControllerReferenceMsg> msg)
+void PidController::reference_callback(const std::shared_ptr<const ControllerReferenceMsg> msg)
 {
-  if (msg->dof_names.empty() && msg->values.size() == reference_and_state_dof_names_.size())
+  const auto n = reference_and_state_dof_names_.size();
+  const bool has_dof_names = msg->dof_names.size() == n;
+  if (msg->values.size() != n || !(has_dof_names || msg->dof_names.empty()))
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(),
+      "Size of input data names (%zu) and/or values (%zu) is not matching the expected size (%zu).",
+      msg->dof_names.size(), msg->values.size(), n);
+    return;
+  }
+  if (!has_dof_names)
   {
     RCLCPP_WARN(
       get_node()->get_logger(),
       "Reference massage does not have DoF names defined. "
       "Assuming that value have order as defined state DoFs");
-    auto ref_msg = msg;
-    ref_msg->dof_names = reference_and_state_dof_names_;
-    input_ref_.set(*ref_msg);
   }
-  else if (
-    msg->dof_names.size() == reference_and_state_dof_names_.size() &&
-    msg->values.size() == reference_and_state_dof_names_.size())
-  {
-    auto ref_msg = msg;  // simple initialization
 
-    // sort values in the ref_msg
-    reset_controller_reference_msg(*msg, reference_and_state_dof_names_);
-
-    bool all_found = true;
-    for (size_t i = 0; i < msg->dof_names.size(); ++i)
+  // the values are stored in the received order under the configured DoF names, and values_dot is
+  // truncated or padded with NaN to the number of DoFs, as the update loop reads one derivative per
+  // DoF. Only the fields that are kept are copied, as this runs under the lock the update loop
+  // tries to take.
+  const auto values_dot_end =
+    msg->values_dot.begin() + static_cast<std::ptrdiff_t>(std::min(n, msg->values_dot.size()));
+  input_ref_.set(
+    [&](ControllerReferenceMsg & stored)
     {
-      auto found_it =
-        std::find(ref_msg->dof_names.begin(), ref_msg->dof_names.end(), msg->dof_names[i]);
-      if (found_it == msg->dof_names.end())
-      {
-        all_found = false;
-        RCLCPP_WARN(
-          get_node()->get_logger(), "DoF name '%s' not found in the defined list of state DoFs.",
-          msg->dof_names[i].c_str());
-        break;
-      }
-
-      auto position = static_cast<size_t>(std::distance(ref_msg->dof_names.begin(), found_it));
-      ref_msg->values[position] = msg->values[i];
-      ref_msg->values_dot[position] = msg->values_dot[i];
-    }
-
-    if (all_found)
-    {
-      input_ref_.set(*ref_msg);
-    }
-  }
-  else
-  {
-    RCLCPP_ERROR(
-      get_node()->get_logger(),
-      "Size of input data names (%zu) and/or values (%zu) is not matching the expected size (%zu).",
-      msg->dof_names.size(), msg->values.size(), reference_and_state_dof_names_.size());
-  }
+      stored.dof_names = reference_and_state_dof_names_;
+      stored.values = msg->values;
+      stored.values_dot.assign(msg->values_dot.begin(), values_dot_end);
+      stored.values_dot.resize(n, std::numeric_limits<double>::quiet_NaN());
+    });
 }
 
 controller_interface::InterfaceConfiguration PidController::command_interface_configuration() const
@@ -357,7 +341,7 @@ PidController::on_export_reference_interfaces_list()
     {
       auto cmd_interface = std::make_shared<hardware_interface::CommandInterface>(
         std::string(get_node()->get_name()) + "/" + dof_name, interface);
-      cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+      std::ignore = cmd_interface->set_value(std::numeric_limits<double>::quiet_NaN());
       reference_interfaces.push_back(cmd_interface);
     }
   }
@@ -379,7 +363,7 @@ PidController::on_export_state_interfaces_list()
     {
       auto state_interface = std::make_shared<hardware_interface::StateInterface>(
         std::string(get_node()->get_name()) + "/" + dof_name, interface);
-      state_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+      std::ignore = state_interface->set_value(std::numeric_limits<double>::quiet_NaN());
       state_interfaces.push_back(state_interface);
     }
   }
@@ -412,11 +396,17 @@ controller_interface::CallbackReturn PidController::on_activate(
   // Initialize reference interfaces from current state so initial reference equals current state
   for (auto & ref_interface : ordered_exported_reference_interfaces_)
   {
-    ref_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+    if (!ref_interface->set_value(std::numeric_limits<double>::quiet_NaN()))
+    {
+      RCLCPP_WARN(get_node()->get_logger(), "Failed to reset reference interface to NaN");
+    }
   }
   for (auto & state_interface : ordered_exported_state_interfaces_)
   {
-    state_interface->set_value(std::numeric_limits<double>::quiet_NaN());
+    if (!state_interface->set_value(std::numeric_limits<double>::quiet_NaN()))
+    {
+      RCLCPP_WARN(get_node()->get_logger(), "Failed to reset state interface to NaN");
+    }
   }
 
   if (params_.set_current_state_as_first_setpoint)
@@ -429,15 +419,18 @@ controller_interface::CallbackReturn PidController::on_activate(
         const auto & state = measured_state_opt.value();
         for (size_t i = 0; i < dof_; ++i)
         {
-          if (i < state.values.size() && !std::isnan(state.values[i]))
+          if (
+            i < state.values.size() && !std::isnan(state.values[i]) &&
+            !ordered_exported_reference_interfaces_[i]->set_value(state.values[i]))
           {
-            ordered_exported_reference_interfaces_[i]->set_value(state.values[i]);
+            RCLCPP_WARN(get_node()->get_logger(), "Failed to set initial reference value");
           }
           if (
             ordered_exported_reference_interfaces_.size() == 2 * dof_ &&
-            i < state.values_dot.size() && !std::isnan(state.values_dot[i]))
+            i < state.values_dot.size() && !std::isnan(state.values_dot[i]) &&
+            !ordered_exported_reference_interfaces_[dof_ + i]->set_value(state.values_dot[i]))
           {
-            ordered_exported_reference_interfaces_[dof_ + i]->set_value(state.values_dot[i]);
+            RCLCPP_WARN(get_node()->get_logger(), "Failed to set initial reference value");
           }
         }
       }
@@ -447,9 +440,11 @@ controller_interface::CallbackReturn PidController::on_activate(
       for (size_t i = 0; i < measured_state_values_.size(); ++i)
       {
         const auto state_interface_value_op = state_interfaces_[i].get_optional();
-        if (state_interface_value_op.has_value())
+        if (
+          state_interface_value_op.has_value() &&
+          !ordered_exported_reference_interfaces_[i]->set_value(state_interface_value_op.value()))
         {
-          ordered_exported_reference_interfaces_[i]->set_value(state_interface_value_op.value());
+          RCLCPP_WARN(get_node()->get_logger(), "Failed to set initial reference value");
         }
       }
     }
@@ -498,19 +493,27 @@ controller_interface::return_type PidController::update_reference_from_subscribe
     current_ref_ = current_ref_op.value();
   }
 
+  bool reference_set = true;
   for (size_t i = 0; i < dof_; ++i)
   {
     if (!std::isnan(current_ref_.values[i]))
     {
-      ordered_exported_reference_interfaces_[i]->set_value(current_ref_.values[i]);
+      reference_set &= ordered_exported_reference_interfaces_[i]->set_value(current_ref_.values[i]);
       if (
         ordered_exported_reference_interfaces_.size() == 2 * dof_ &&
         !std::isnan(current_ref_.values_dot[i]))
       {
-        ordered_exported_reference_interfaces_[dof_ + i]->set_value(current_ref_.values_dot[i]);
+        reference_set &=
+          ordered_exported_reference_interfaces_[dof_ + i]->set_value(current_ref_.values_dot[i]);
       }
       current_ref_.values[i] = std::numeric_limits<double>::quiet_NaN();
     }
+  }
+  if (!reference_set)
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
+      "Failed to set reference interfaces.");
   }
   // save cleared input_ref_
   input_ref_.try_set(current_ref_);
@@ -557,9 +560,16 @@ controller_interface::return_type PidController::update_and_write_commands(
   }
 
   // Fill the information of the exported state interfaces
+  bool state_set = true;
   for (size_t i = 0; i < measured_state_values_.size(); ++i)
   {
-    ordered_exported_state_interfaces_[i]->set_value(measured_state_values_[i]);
+    state_set &= ordered_exported_state_interfaces_[i]->set_value(measured_state_values_[i]);
+  }
+  if (!state_set)
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
+      "Failed to set exported state interfaces.");
   }
 
   // Iterate through all the dofs to calculate the output command

@@ -19,7 +19,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from python_qt_binding.QtCore import QEvent
+import pytest
+from python_qt_binding.QtCore import QEvent, QObject
 from python_qt_binding.QtWidgets import QApplication, QFormLayout, QWidget
 
 from rqt_joint_trajectory_controller import double_editor as double_editor_module
@@ -212,10 +213,78 @@ def test_update_cmd_cb_stops_on_any_shutdown_context_error(monkeypatch):
     plugin._update_cmd_timer.stop.assert_called_once()
 
 
-def test_double_editor_caches_ui_file_lookup(monkeypatch):
+class _FakeContext(QObject):
+    def __init__(self):
+        super().__init__()
+        self.node = Mock()
+        self.node.get_namespace.return_value = "/"
+        self.widgets = []
+
+    def serial_number(self):
+        return 1
+
+    def add_widget(self, widget):
+        self.widgets.append(widget)
+
+
+@pytest.fixture
+def qt_app():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     app = QApplication.instance() or QApplication([])
+    yield app
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
 
+
+@pytest.fixture
+def init_context(qt_app, monkeypatch):
+    pkg_dir = str(Path(__file__).resolve().parents[1])
+    monkeypatch.setattr(jtc_module, "get_package_share_directory", lambda _: pkg_dir)
+    monkeypatch.setattr(double_editor_module, "get_package_share_directory", lambda _: pkg_dir)
+    monkeypatch.setattr(jtc_module, "ControllerManagerLister", lambda _: Mock(return_value=[]))
+    monkeypatch.setattr(jtc_module, "subscribe_to_robot_description", lambda _: Mock())
+
+    ctx = _FakeContext()
+    yield ctx
+    for widget in ctx.widgets:
+        widget.deleteLater()
+    ctx.deleteLater()
+
+
+def test_init_does_not_start_timers_before_initialization_finishes(init_context, monkeypatch):
+    monkeypatch.setattr(
+        jtc_module,
+        "subscribe_to_robot_description",
+        Mock(side_effect=RuntimeError("interrupted")),
+    )
+
+    plugin = JointTrajectoryController.__new__(JointTrajectoryController)
+    with pytest.raises(RuntimeError):
+        plugin.__init__(init_context)
+
+    assert not plugin._update_cm_list_timer.isActive()
+    assert not plugin._update_jtc_list_timer.isActive()
+    assert plugin._list_controllers is None
+    assert plugin._cmd_pub is None
+    assert plugin._state_sub is None
+    plugin._update_jtc_list()
+
+
+def test_init_starts_polling_timers_after_setup_completes(init_context):
+    plugin = JointTrajectoryController(init_context)
+
+    assert plugin._update_cm_list_timer.isActive()
+    assert plugin._update_jtc_list_timer.isActive()
+    assert plugin._list_controllers is None
+    assert plugin._cmd_pub is None
+    assert plugin._state_sub is None
+
+    plugin.shutdown_plugin()
+    assert not plugin._update_cm_list_timer.isActive()
+    assert not plugin._update_jtc_list_timer.isActive()
+
+
+def test_double_editor_caches_ui_file_lookup(qt_app, monkeypatch):
     pkg_dir = Path(__file__).resolve().parents[1]
     get_share = Mock(return_value=str(pkg_dir))
     monkeypatch.setattr(double_editor_module.DoubleEditor, "_ui_file", None)
@@ -227,14 +296,9 @@ def test_double_editor_caches_ui_file_lookup(monkeypatch):
     assert get_share.call_count == 1
     first.deleteLater()
     second.deleteLater()
-    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    app.processEvents()
 
 
-def test_joint_widgets_are_cached_on_load_and_cleared_on_unload(monkeypatch):
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    app = QApplication.instance() or QApplication([])
-
+def test_joint_widgets_are_cached_on_load_and_cleared_on_unload(qt_app, monkeypatch):
     created = []
 
     def fake_editor(min_val, max_val):
@@ -279,5 +343,3 @@ def test_joint_widgets_are_cached_on_load_and_cleared_on_unload(monkeypatch):
     assert JointTrajectoryController._joint_widgets(plugin) == []
 
     joint_group.deleteLater()
-    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    app.processEvents()
