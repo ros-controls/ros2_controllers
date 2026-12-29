@@ -20,6 +20,7 @@
 
 #include "test_imu_sensor_broadcaster.hpp"
 
+#include <array>
 #include <cmath>
 #include <memory>
 #include <tuple>
@@ -116,9 +117,9 @@ void IMUSensorBroadcasterTest::SetUpIMUBroadcaster(
 void IMUSensorBroadcasterTest::subscribe_and_get_message(sensor_msgs::msg::Imu & imu_msg)
 {
   // create a new subscriber
-  sensor_msgs::msg::Imu::SharedPtr received_msg;
+  sensor_msgs::msg::Imu::ConstSharedPtr received_msg;
   rclcpp::Node test_subscription_node("test_subscription_node");
-  auto subs_callback = [&](const sensor_msgs::msg::Imu::SharedPtr msg) { received_msg = msg; };
+  auto subs_callback = [&](const sensor_msgs::msg::Imu::ConstSharedPtr msg) { received_msg = msg; };
   auto subscription = test_subscription_node.create_subscription<sensor_msgs::msg::Imu>(
     "/test_imu_sensor_broadcaster/imu", 10, subs_callback);
   rclcpp::executors::SingleThreadedExecutor executor;
@@ -171,6 +172,24 @@ TEST_F(IMUSensorBroadcasterTest, SensorName_Configure_Success)
   auto state_if_conf = imu_broadcaster_->state_interface_configuration();
   ASSERT_THAT(state_if_conf.names, SizeIs(10lu));
   EXPECT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
+}
+
+TEST_F(IMUSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpIMUBroadcaster(
+    {rclcpp::Parameter("sensor_name", sensor_name_), rclcpp::Parameter("frame_id", frame_id_)});
+
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  const auto cmd_if_names = imu_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = imu_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(10lu));
+  ASSERT_THAT(imu_broadcaster_->export_state_interfaces(), SizeIs(10lu));
+
+  ASSERT_TRUE(cleanup_succeeds(imu_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  EXPECT_EQ(imu_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(imu_broadcaster_->state_interface_configuration().names, state_if_names);
+  EXPECT_THAT(imu_broadcaster_->export_state_interfaces(), SizeIs(10lu));
 }
 
 TEST_F(IMUSensorBroadcasterTest, SensorName_Activate_Success)
@@ -266,6 +285,7 @@ TEST_F(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset)
      rclcpp::Parameter("rotation_offset.yaw", M_PI_2)});
 
   ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  const auto exported_state_interfaces = imu_broadcaster_->export_state_interfaces();
   ASSERT_TRUE(activate_succeeds(imu_broadcaster_));
 
   sensor_msgs::msg::Imu imu_msg;
@@ -298,7 +318,6 @@ TEST_F(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset)
   }
 
   // Check the exported state interfaces
-  const auto exported_state_interfaces = imu_broadcaster_->export_state_interfaces();
   ASSERT_EQ(exported_state_interfaces.size(), 10u);
   const std::string controller_name = imu_broadcaster_->get_node()->get_name();
   ASSERT_EQ(
@@ -358,6 +377,54 @@ TEST_F(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset)
     imu_msg.linear_acceleration.y, exported_state_interfaces[8]->get_optional().value(), 1e-5);
   EXPECT_NEAR(
     imu_msg.linear_acceleration.z, exported_state_interfaces[9]->get_optional().value(), 1e-5);
+}
+
+TEST_F(IMUSensorBroadcasterTest, ExportedStateInterfacesTrackUpdates)
+{
+  SetUpIMUBroadcaster();
+  imu_broadcaster_->get_node()->set_parameter({"sensor_name", sensor_name_});
+  imu_broadcaster_->get_node()->set_parameter({"frame_id", frame_id_});
+
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  const auto exported_state_interfaces = imu_broadcaster_->export_state_interfaces();
+  ASSERT_THAT(exported_state_interfaces, SizeIs(10u));
+  ASSERT_TRUE(activate_succeeds(imu_broadcaster_));
+
+  const std::array<hardware_interface::StateInterface::SharedPtr, 10> input_interfaces = {
+    {imu_orientation_x_, imu_orientation_y_, imu_orientation_z_, imu_orientation_w_,
+     imu_angular_velocity_x_, imu_angular_velocity_y_, imu_angular_velocity_z_,
+     imu_linear_acceleration_x_, imu_linear_acceleration_y_, imu_linear_acceleration_z_}};
+
+  const auto expect_values =
+    [&](const sensor_msgs::msg::Imu & msg, const std::array<double, 10> & expected)
+  {
+    const std::array<double, 10> published = {
+      {msg.orientation.x, msg.orientation.y, msg.orientation.z, msg.orientation.w,
+       msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z,
+       msg.linear_acceleration.x, msg.linear_acceleration.y, msg.linear_acceleration.z}};
+    for (size_t i = 0; i < expected.size(); ++i)
+    {
+      EXPECT_DOUBLE_EQ(published[i], expected[i]);
+      const auto exported = exported_state_interfaces[i]->get_optional();
+      ASSERT_TRUE(exported.has_value());
+      EXPECT_DOUBLE_EQ(exported.value(), expected[i]);
+    }
+  };
+
+  sensor_msgs::msg::Imu first_msg;
+  subscribe_and_get_message(first_msg);
+  expect_values(first_msg, sensor_values_);
+
+  const std::array<double, 10> second_values = {
+    {-0.11, -0.22, -0.33, 0.88, 11.1, 12.2, 13.3, 14.4, 15.5, 16.6}};
+  for (size_t i = 0; i < second_values.size(); ++i)
+  {
+    std::ignore = input_interfaces[i]->set_value(second_values[i]);
+  }
+
+  sensor_msgs::msg::Imu second_msg;
+  subscribe_and_get_message(second_msg);
+  expect_values(second_msg, second_values);
 }
 
 int main(int argc, char ** argv)

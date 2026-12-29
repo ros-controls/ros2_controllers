@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>imu_sensor_broadcaster</name>
-  <version>6.10.1</version>
+  <version>6.11.1</version>
   <description>Controller to publish readings of IMU sensors.</description>
 
   <maintainer email="bence.magyar.robotics@gmail.com">Bence Magyar</maintainer>
@@ -25,7 +25,8 @@
   <depend>backward_ros</depend>
   <depend>controller_interface</depend>
   <depend>eigen</depend>
-  <depend>generate_parameter_library</depend>
+  <build_depend>generate_parameter_library</build_depend>
+  <depend condition="$ROS_DISTRO > jazzy">generate_parameter_library_runtime_cpp</depend>
   <depend>hardware_interface</depend>
   <depend>pluginlib</depend>
   <depend>rclcpp</depend>
