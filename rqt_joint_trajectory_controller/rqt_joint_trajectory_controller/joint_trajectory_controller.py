@@ -130,7 +130,6 @@ class JointTrajectoryController(Plugin):
         speed_scaling.setEnabled(False)
         self._widget.speed_scaling_layout.addWidget(speed_scaling)
         self._speed_scaling_widget = speed_scaling
-        self._update_tab_order()
         speed_scaling.valueChanged.connect(self._on_speed_scaling_change)
         self._on_speed_scaling_change(speed_scaling.value())
 
@@ -452,7 +451,6 @@ class JointTrajectoryController(Plugin):
 
         # Enforce monitor mode (sending commands disabled)
         self._widget.enable_button.setChecked(False)
-        self._update_tab_order()
 
     def _running_jtc_info(self):
         from .utils import filter_by_type, filter_by_state
@@ -535,15 +533,13 @@ class JointTrajectoryController(Plugin):
     def _joint_widgets(self):  # TODO: Cache instead of compute every time?
         widgets = []
         layout = self._widget.joint_group.layout()
-        if layout is None:
-            return widgets
         for row_id in range(layout.rowCount()):
             widgets.append(layout.itemAt(row_id, QFormLayout.ItemRole.FieldRole).widget())
         return widgets
 
     def _update_tab_order(self):
         w = self._widget
-        tab_order = [w.cm_combo, w.jtc_combo, w.enable_button]
+        tab_order = [w.cm_combo, w.jtc_combo, w.enable_button, w.joint_group_scroll]
         for joint_widget in self._joint_widgets():
             tab_order.extend((joint_widget.slider, joint_widget.spin_box))
         tab_order.extend((self._speed_scaling_widget.slider, self._speed_scaling_widget.spin_box))

@@ -21,7 +21,7 @@ from unittest.mock import Mock
 
 from python_qt_binding import loadUi
 from python_qt_binding.QtCore import QEvent, Qt
-from python_qt_binding.QtWidgets import QApplication, QFormLayout, QWidget
+from python_qt_binding.QtWidgets import QApplication, QWidget
 
 from rqt_joint_trajectory_controller import double_editor as double_editor_module
 from rqt_joint_trajectory_controller import joint_trajectory_controller as jtc_module
@@ -240,29 +240,56 @@ def test_tab_order_follows_top_to_bottom_layout(monkeypatch):
     speed = double_editor_module.DoubleEditor(1.0, 100.0)
     widget.speed_scaling_layout.addWidget(speed)
 
-    plugin = SimpleNamespace(_widget=widget, _speed_scaling_widget=speed)
-    plugin._joint_widgets = lambda: JointTrajectoryController._joint_widgets(plugin)
-
-    JointTrajectoryController._update_tab_order(plugin)
     assert _tab_focus_chain(widget.cm_combo) == [
         widget.cm_combo,
         widget.jtc_combo,
         widget.enable_button,
+        widget.joint_group_scroll,
         speed.slider,
         speed.spin_box,
     ]
 
-    layout = QFormLayout()
-    widget.joint_group.setLayout(layout)
-    j1 = double_editor_module.DoubleEditor(-1.0, 1.0)
-    j2 = double_editor_module.DoubleEditor(-1.0, 1.0)
-    layout.addRow("joint1", j1)
-    layout.addRow("joint2", j2)
-    JointTrajectoryController._update_tab_order(plugin)
+    jtc1 = SimpleNamespace(
+        name="arm_controller",
+        required_state_interfaces=["joint1/position", "joint2/position"],
+    )
+    jtc2 = SimpleNamespace(
+        name="head_controller",
+        required_state_interfaces=["joint3/position"],
+    )
+    plugin = SimpleNamespace(
+        _widget=widget,
+        _speed_scaling_widget=speed,
+        _cm_ns="/controller_manager",
+        _joint_pos={},
+        _joint_names=[],
+        _running_jtc=[jtc1, jtc2],
+        _jtc_name="arm_controller",
+        _robot_joint_limits={
+            "joint1": {"min_position": -1.0, "max_position": 1.0},
+            "joint2": {"min_position": -1.0, "max_position": 1.0},
+            "joint3": {"min_position": -1.0, "max_position": 1.0},
+        },
+        _node=Mock(),
+        _on_jtc_enabled=Mock(),
+        _state_cb=Mock(),
+        _update_single_cmd_cb=Mock(),
+        _on_joint_state_change=Mock(),
+        _unregister_state_sub=Mock(),
+        _unregister_cmd_pub=Mock(),
+        jointStateChanged=Mock(),
+    )
+    plugin._joint_widgets = lambda: JointTrajectoryController._joint_widgets(plugin)
+    plugin._update_tab_order = lambda: JointTrajectoryController._update_tab_order(plugin)
+
+    JointTrajectoryController._unload_jtc(plugin)
+    JointTrajectoryController._load_jtc(plugin)
+    j1, j2 = JointTrajectoryController._joint_widgets(plugin)
     assert _tab_focus_chain(widget.cm_combo) == [
         widget.cm_combo,
         widget.jtc_combo,
         widget.enable_button,
+        widget.joint_group_scroll,
         j1.slider,
         j1.spin_box,
         j2.slider,
@@ -271,23 +298,31 @@ def test_tab_order_follows_top_to_bottom_layout(monkeypatch):
         speed.spin_box,
     ]
 
-    while layout.count():
-        layout.takeAt(0).widget().deleteLater()
-    QWidget().setLayout(layout)
-    layout = QFormLayout()
-    widget.joint_group.setLayout(layout)
+    JointTrajectoryController._unload_jtc(plugin)
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()
-    j3 = double_editor_module.DoubleEditor(-1.0, 1.0)
-    layout.addRow("joint3", j3)
-    JointTrajectoryController._update_tab_order(plugin)
+    plugin._jtc_name = "head_controller"
+    JointTrajectoryController._load_jtc(plugin)
+    (j3,) = JointTrajectoryController._joint_widgets(plugin)
+    assert _tab_focus_chain(widget.cm_combo) == [
+        widget.cm_combo,
+        widget.jtc_combo,
+        widget.enable_button,
+        widget.joint_group_scroll,
+        j3.slider,
+        j3.spin_box,
+        speed.slider,
+        speed.spin_box,
+    ]
+
+    JointTrajectoryController._unload_jtc(plugin)
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()
     assert _tab_focus_chain(widget.cm_combo) == [
         widget.cm_combo,
         widget.jtc_combo,
         widget.enable_button,
-        j3.slider,
-        j3.spin_box,
+        widget.joint_group_scroll,
         speed.slider,
         speed.spin_box,
     ]
