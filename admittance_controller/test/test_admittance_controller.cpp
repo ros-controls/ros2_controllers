@@ -16,7 +16,9 @@
 
 #include "test_admittance_controller.hpp"
 
+#include <limits>
 #include <memory>
+#include <string>
 #include <vector>
 
 // Test on_init returns ERROR when a required parameter is missing
@@ -196,6 +198,35 @@ TEST_F(AdmittanceControllerTest, check_interfaces)
   }
 }
 
+TEST_F(AdmittanceControllerTest, configure_cleanup_configure_same_interfaces)
+{
+  SetUpController();
+
+  const auto reference_interface_names = [this]()
+  {
+    std::vector<std::string> names;
+    for (const auto & itf : controller_->export_reference_interfaces())
+    {
+      names.push_back(itf->get_name());
+    }
+    return names;
+  };
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  const auto ref_if_names = reference_interface_names();
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+  ASSERT_FALSE(ref_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(reference_interface_names(), ref_if_names);
+}
+
 TEST_F(AdmittanceControllerTest, activate_success)
 {
   SetUpController();
@@ -259,6 +290,186 @@ TEST_F(AdmittanceControllerTest, update_success)
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
     controller_interface::return_type::OK);
+}
+
+TEST_F(AdmittanceControllerTest, inactive_reference_is_not_replayed_after_activation)
+{
+  ASSERT_EQ(SetUpController(), controller_interface::return_type::OK);
+  ASSERT_TRUE(configure_succeeds(controller_));
+
+  auto wrench_publisher = command_publisher_node_->create_publisher<ControllerCommandWrenchMsg>(
+    "/test_admittance_controller/wrench_reference", rclcpp::SystemDefaultsQoS());
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+  for (size_t i = 0; i < 100 && (joint_command_publisher_->get_subscription_count() == 0 ||
+                                 wrench_publisher->get_subscription_count() == 0);
+       ++i)
+  {
+    executor.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_GT(joint_command_publisher_->get_subscription_count(), 0u);
+  ASSERT_GT(wrench_publisher->get_subscription_count(), 0u);
+
+  trajectory_msgs::msg::JointTrajectoryPoint point;
+  for (size_t i = 0; i < joint_state_values_.size(); ++i)
+  {
+    point.positions.push_back(joint_state_values_[i] + 0.05 * static_cast<double>(i + 1));
+  }
+  point.velocities.assign(joint_state_values_.size(), 0.0);
+  ControllerCommandWrenchMsg wrench;
+  wrench.wrench.force.x = 7.0;
+  joint_command_publisher_->publish(point);
+  wrench_publisher->publish(wrench);
+  controller_->wait_for_commands(executor, std::chrono::milliseconds(100));
+
+  // check before activation, which clears the buffers and would hide an accepted message
+  const auto buffered_joint_command = controller_->input_joint_command_.try_get();
+  ASSERT_TRUE(buffered_joint_command.has_value());
+  EXPECT_TRUE(buffered_joint_command->positions.empty());
+  const auto buffered_wrench_command = controller_->input_wrench_command_.try_get();
+  ASSERT_TRUE(buffered_wrench_command.has_value());
+  EXPECT_DOUBLE_EQ(buffered_wrench_command->wrench.force.x, 0.0);
+
+  ASSERT_TRUE(activate_succeeds(controller_));
+  broadcast_tfs();
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  for (size_t i = 0; i < command_itfs_.size(); ++i)
+  {
+    EXPECT_NEAR(command_itfs_[i]->get_optional().value(), joint_state_values_[i], COMMON_THRESHOLD);
+  }
+}
+
+TEST_F(AdmittanceControllerTest, reactivation_clears_last_joint_and_wrench_references)
+{
+  ASSERT_EQ(SetUpController(), controller_interface::return_type::OK);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  auto wrench_publisher = command_publisher_node_->create_publisher<ControllerCommandWrenchMsg>(
+    "/test_admittance_controller/wrench_reference", rclcpp::SystemDefaultsQoS());
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+  for (size_t i = 0; i < 100 && (joint_command_publisher_->get_subscription_count() == 0 ||
+                                 wrench_publisher->get_subscription_count() == 0);
+       ++i)
+  {
+    executor.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_GT(joint_command_publisher_->get_subscription_count(), 0u);
+  ASSERT_GT(wrench_publisher->get_subscription_count(), 0u);
+
+  ControllerCommandJointMsg joint;
+  joint.positions.assign(joint_state_values_.size(), 1.0);
+  joint.velocities.assign(joint_state_values_.size(), 0.0);
+  ControllerCommandWrenchMsg wrench;
+  wrench.wrench.force.x = 7.0;
+  joint_command_publisher_->publish(joint);
+  wrench_publisher->publish(wrench);
+  controller_->wait_for_commands(executor, std::chrono::milliseconds(100));
+  broadcast_tfs();
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_EQ(controller_->update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  ASSERT_EQ(controller_->joint_command_msg_.positions, joint.positions);
+  ASSERT_DOUBLE_EQ(controller_->wrench_command_msg_.wrench.force.x, 7.0);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  command_itfs_.clear();
+  state_itfs_.clear();
+  assign_interfaces();
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(controller_->update(rclcpp::Time(0), period), controller_interface::return_type::OK);
+  EXPECT_TRUE(controller_->joint_command_msg_.positions.empty());
+  EXPECT_TRUE(controller_->joint_command_msg_.velocities.empty());
+  EXPECT_DOUBLE_EQ(controller_->wrench_command_msg_.wrench.force.x, 0.0);
+}
+
+TEST_F(AdmittanceControllerTest, acceleration_only_command_interface_does_not_crash)
+{
+  command_interface_types_ = {"acceleration"};
+  const std::vector<rclcpp::Parameter> overrides = {
+    rclcpp::Parameter("command_interfaces", command_interface_types_),
+    rclcpp::Parameter("state_interfaces", state_interface_types_),
+    rclcpp::Parameter("admittance.selected_axes", std::vector<bool>(6, false)),
+    rclcpp::Parameter("admittance.stiffness", std::vector<double>(6, 0.0)),
+    rclcpp::Parameter("gravity_compensation.CoG.force", 0.0)};
+
+  ASSERT_EQ(
+    SetUpController("test_admittance_controller", overrides),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  // invalidate the commands to detect missing writes
+  for (const auto & interface : command_itfs_)
+  {
+    ASSERT_TRUE(interface->set_value(std::numeric_limits<double>::quiet_NaN()));
+  }
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  for (const auto & interface : command_itfs_)
+  {
+    EXPECT_DOUBLE_EQ(interface->get_optional().value(), 0.0);
+  }
+}
+
+TEST_F(AdmittanceControllerTest, permuted_interfaces_route_by_name)
+{
+  command_interface_types_ = {"position", "velocity"};
+  state_interface_types_ = {"position", "velocity", "acceleration"};
+  const std::vector<std::string> permuted_command_interfaces = {"velocity", "position"};
+  const std::vector<std::string> permuted_state_interfaces = {
+    "position", "acceleration", "velocity"};
+  const std::vector<rclcpp::Parameter> overrides = {
+    rclcpp::Parameter("command_interfaces", permuted_command_interfaces),
+    rclcpp::Parameter("state_interfaces", permuted_state_interfaces),
+    rclcpp::Parameter("admittance.selected_axes", std::vector<bool>(6, false)),
+    rclcpp::Parameter("admittance.stiffness", std::vector<double>(6, 0.0)),
+    rclcpp::Parameter("gravity_compensation.CoG.force", 0.0)};
+  ASSERT_EQ(
+    SetUpController("test_admittance_controller", overrides),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto command_names = controller_->command_interface_configuration().names;
+  const auto state_names = controller_->state_interface_configuration().names;
+  ASSERT_EQ(command_names.size(), command_itfs_.size());
+  ASSERT_EQ(state_names.size(), state_itfs_.size());
+  for (size_t i = 0; i < command_names.size(); ++i)
+  {
+    EXPECT_EQ(command_names[i], command_itfs_[i]->get_name());
+  }
+  for (size_t i = 0; i < state_names.size(); ++i)
+  {
+    EXPECT_EQ(state_names[i], state_itfs_[i]->get_name());
+  }
+  ASSERT_TRUE(activate_succeeds(controller_));
+  for (size_t i = 0; i < joint_names_.size(); ++i)
+  {
+    EXPECT_DOUBLE_EQ(controller_->joint_state_.positions[i], joint_state_values_[i]);
+    EXPECT_DOUBLE_EQ(controller_->joint_state_.velocities[i], 0.1 * joint_state_values_[i]);
+    EXPECT_DOUBLE_EQ(controller_->joint_state_.accelerations[i], 0.01 * joint_state_values_[i]);
+  }
+
+  // invalidate the commands to detect missing writes
+  for (const auto & interface : command_itfs_)
+  {
+    ASSERT_TRUE(interface->set_value(std::numeric_limits<double>::quiet_NaN()));
+  }
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  ASSERT_EQ(command_itfs_.size(), 2 * joint_names_.size());
+  for (size_t i = 0; i < joint_names_.size(); ++i)
+  {
+    EXPECT_NEAR(command_itfs_[i]->get_optional().value(), joint_state_values_[i], COMMON_THRESHOLD);
+    EXPECT_NEAR(
+      command_itfs_[joint_names_.size() + i]->get_optional().value(), 0.1 * joint_state_values_[i],
+      COMMON_THRESHOLD);
+  }
 }
 
 TEST_F(AdmittanceControllerTest, deactivate_success)

@@ -29,6 +29,7 @@
 #include "force_torque_sensor_broadcaster/force_torque_sensor_broadcaster.hpp"
 
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using controller_interface::deactivate_succeeds;
 
@@ -47,6 +48,7 @@ class FriendForceTorqueSensorBroadcaster
   FRIEND_TEST(ForceTorqueSensorBroadcasterTest, SensorStatePublishTest);
 
   FRIEND_TEST(ForceTorqueSensorBroadcasterTest, SensorFilterChain_Configure_Success);
+  FRIEND_TEST(ForceTorqueSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces);
   FRIEND_TEST(ForceTorqueSensorBroadcasterTest, SensorFilterChain_ActivateDeactivate_Success);
   FRIEND_TEST(ForceTorqueSensorBroadcasterTest, SensorFilterChain_Update_Success);
   FRIEND_TEST(ForceTorqueSensorBroadcasterTest, SensorFilterChain_Publish_Success);

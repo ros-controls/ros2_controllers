@@ -46,6 +46,7 @@ controller_interface::CallbackReturn MultiInterfaceForwardCommandController::rea
     return controller_interface::CallbackReturn::ERROR;
   }
 
+  command_interface_types_.clear();
   for (const auto & interface : params_.interface_names)
   {
     command_interface_types_.push_back(params_.joint + "/" + interface);

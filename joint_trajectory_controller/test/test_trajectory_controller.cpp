@@ -222,6 +222,27 @@ TEST_P(TrajectoryControllerTestParameterized, cleanup_after_configure)
   executor.cancel();
 }
 
+TEST_P(TrajectoryControllerTestParameterized, configure_cleanup_configure_same_interfaces)
+{
+  rclcpp::executors::MultiThreadedExecutor executor;
+  SetUpTrajectoryController(executor);
+
+  ASSERT_TRUE(configure_succeeds(traj_controller_));
+  const auto cmd_if_names = traj_controller_->command_interface_configuration().names;
+  const auto state_if_names = traj_controller_->state_interface_configuration().names;
+  const auto num_pids = traj_controller_->get_pids().size();
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(traj_controller_));
+  ASSERT_TRUE(configure_succeeds(traj_controller_));
+  EXPECT_EQ(traj_controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(traj_controller_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(traj_controller_->get_pids().size(), num_pids);
+
+  executor.cancel();
+}
+
 TEST_P(TrajectoryControllerTestParameterized, correct_initialization_using_parameters)
 {
   rclcpp::executors::MultiThreadedExecutor executor;
@@ -1977,6 +1998,26 @@ TEST_P(
   traj_msg.points[0].positions = {1.0, 2.0, 3.0};
   traj_msg.points[0].velocities.resize(1);
   traj_msg.points[0].velocities = {-1.0, -2.0, -3.0};
+  EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+}
+
+TEST_P(TrajectoryControllerTestParameterized, reject_oversized_last_point_velocities)
+{
+  rclcpp::Parameter nonzero_vel_parameters("allow_nonzero_velocity_at_trajectory_end", false);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  SetUpAndActivateTrajectoryController(executor, {nonzero_vel_parameters});
+
+  trajectory_msgs::msg::JointTrajectory traj_msg;
+  traj_msg.joint_names = joint_names_;
+  traj_msg.header.stamp = rclcpp::Time(0);
+  traj_msg.points.resize(1);
+  traj_msg.points[0].time_from_start = rclcpp::Duration::from_seconds(0.25);
+  traj_msg.points[0].positions = {1.0, 1.0, 1.0};
+  traj_msg.points[0].velocities = {0.0, 0.0, 0.0, 1.0};
+
+  EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+
+  traj_msg.points[0].velocities = {0.0, 0.0, 0.0, 0.0};
   EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
 }
 
