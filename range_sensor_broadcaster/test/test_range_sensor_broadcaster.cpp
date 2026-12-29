@@ -306,57 +306,40 @@ TEST_F(RangeSensorBroadcasterTest, Publish_OutOfBandaries_RangeBroadcaster_Succe
 #endif
 }
 
-namespace
-{
-std::vector<rclcpp::Parameter> valid_initial_parameters()
-{
-  return {
-    {"sensor_name", "range_sensor"},
-    {"frame_id", "range_sensor_frame"},
-    {"radiation_type", 1},
-    {"field_of_view", 0.1},
-    {"min_range", 0.1},
-    {"max_range", 7.0},
-    {"variance", 1.0},
-  };
-}
-}  // namespace
-
 TEST_F(RangeSensorBroadcasterTest, RejectsInvalidRadiationType)
 {
-  auto parameters = valid_initial_parameters();
-  parameters[2] = rclcpp::Parameter("radiation_type", 2);
   EXPECT_NE(
-    init_broadcaster("test_range_sensor_broadcaster", parameters),
+    init_broadcaster("test_range_sensor_broadcaster", {rclcpp::Parameter("radiation_type", 2)}),
     controller_interface::return_type::OK);
 }
 
-TEST_F(RangeSensorBroadcasterTest, RejectsNonPositiveFieldOfView)
+TEST_F(RangeSensorBroadcasterTest, RejectsNegativeFieldOfView)
 {
-  auto parameters = valid_initial_parameters();
-  parameters[3] = rclcpp::Parameter("field_of_view", 0.0);
   EXPECT_NE(
-    init_broadcaster("test_range_sensor_broadcaster", parameters),
+    init_broadcaster("test_range_sensor_broadcaster", {rclcpp::Parameter("field_of_view", -0.1)}),
     controller_interface::return_type::OK);
+}
+
+TEST_F(RangeSensorBroadcasterTest, AcceptsZeroFieldOfView)
+{
+  ASSERT_EQ(
+    init_broadcaster("test_range_sensor_broadcaster", {rclcpp::Parameter("field_of_view", 0.0)}),
+    controller_interface::return_type::OK);
+  EXPECT_TRUE(configure_succeeds(range_broadcaster_));
 }
 
 TEST_F(RangeSensorBroadcasterTest, RejectsInvertedRange)
 {
-  auto parameters = valid_initial_parameters();
-  parameters[4] = rclcpp::Parameter("min_range", 5.0);
-  parameters[5] = rclcpp::Parameter("max_range", 1.0);
   ASSERT_EQ(
-    init_broadcaster("test_range_sensor_broadcaster", parameters),
+    init_broadcaster("test_range_sensor_broadcaster", {{"min_range", 5.0}, {"max_range", 1.0}}),
     controller_interface::return_type::OK);
   EXPECT_FALSE(configure_succeeds(range_broadcaster_));
 }
 
 TEST_F(RangeSensorBroadcasterTest, RejectsNegativeVariance)
 {
-  auto parameters = valid_initial_parameters();
-  parameters[6] = rclcpp::Parameter("variance", -0.1);
   EXPECT_NE(
-    init_broadcaster("test_range_sensor_broadcaster", parameters),
+    init_broadcaster("test_range_sensor_broadcaster", {rclcpp::Parameter("variance", -0.1)}),
     controller_interface::return_type::OK);
 }
 

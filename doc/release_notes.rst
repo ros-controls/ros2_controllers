@@ -46,7 +46,7 @@ joint_state_broadcaster
 
 range_sensor_broadcaster
 *************************
-* Configuration rejects an unknown radiation type, a nonpositive field of view, negative variance, or a minimum range greater than the maximum range. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
+* Configuration rejects an unknown radiation type, a negative field of view, negative variance, or a minimum range greater than the maximum range. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
 
 omni_wheel_drive_controller
 *****************************
