@@ -11,6 +11,7 @@ on:
       - '**.h'
       - '**.cpp'
       - '**.yaml'
+      - '!.pre-commit-config.yaml'
       - '.github/workflows/rolling-abi-compatibility.yml'
       - '**/package.xml'
       - '**/CMakeLists.txt'

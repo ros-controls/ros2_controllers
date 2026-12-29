@@ -2,6 +2,9 @@
 Changelog for package ros2_controllers
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.11.1 (2026-12-05)
+-------------------
+
 6.11.0 (2026-11-30)
 -------------------
 * Cartesian Trajectory Controller (`#2664 <https://github.com/ros-controls/ros2_controllers/issues/2664>`_)
