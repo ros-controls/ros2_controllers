@@ -326,8 +326,8 @@ TEST_F(GripperControllerTest, DeactivateTerminatesActiveGoalAndReactivates)
   EXPECT_EQ(controller_->goal_handle_timer_, nullptr);
   EXPECT_EQ(controller_->action_server_, nullptr);
   FriendGripperController::RealtimeGoalHandlePtr stored_goal;
-  controller_->rt_active_goal_.get(
-    [&](const FriendGripperController::RealtimeGoalHandlePtr & g) { stored_goal = g; });
+  controller_->rt_active_goal_.get([&](const FriendGripperController::RealtimeGoalHandlePtr & g)
+                                   { stored_goal = g; });
   EXPECT_EQ(stored_goal, nullptr);
 
   ASSERT_TRUE(spin_until_ready(executor, result_future));
