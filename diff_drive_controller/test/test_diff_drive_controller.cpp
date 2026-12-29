@@ -336,6 +336,35 @@ TEST_F(
   EXPECT_EQ(cmd_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
 }
 
+TEST_F(TestDiffDriveController, configure_cleanup_configure_same_interfaces)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+
+  const auto get_names = [](const auto & interfaces)
+  {
+    std::vector<std::string> names;
+    for (const auto & itf : interfaces)
+    {
+      names.push_back(itf->get_name());
+    }
+    return names;
+  };
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  const auto ref_if_names = get_names(controller_->export_reference_interfaces());
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+  ASSERT_FALSE(ref_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(get_names(controller_->export_reference_interfaces()), ref_if_names);
+}
+
 TEST_F(TestDiffDriveController, configure_succeeds_tf_prefix_no_namespace)
 {
   std::string odom_id = "odom";
@@ -1139,8 +1168,8 @@ TEST_F(TestDiffDriveController, chainable_controller_chained_mode)
   // (Note: ordered_exported_reference_interfaces_ is protected, but this is
   // a FRIEND_TEST so we can use it)
   const double linear = 3.0;
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(linear);
-  controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(linear));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(0.0));
 
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),

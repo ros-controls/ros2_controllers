@@ -29,6 +29,8 @@ An example parameter file for this controller can be found in `the test folder <
 Topics
 ^^^^^^^
 
+References received on the input topics while the controller is not active are ignored.
+
 ~/joint_references (input topic) [trajectory_msgs::msg::JointTrajectoryPoint]
   Target joint commands when controller is not in chained mode.
 

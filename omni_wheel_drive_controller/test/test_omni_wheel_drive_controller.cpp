@@ -93,6 +93,35 @@ TEST_F(OmniWheelDriveControllerTest, when_controller_configured_expect_properly_
   }
 }
 
+TEST_F(OmniWheelDriveControllerTest, configure_cleanup_configure_same_interfaces)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+
+  const auto get_names = [](const auto & interfaces)
+  {
+    std::vector<std::string> names;
+    for (const auto & itf : interfaces)
+    {
+      names.push_back(itf->get_name());
+    }
+    return names;
+  };
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  const auto ref_if_names = get_names(controller_->export_reference_interfaces());
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+  ASSERT_FALSE(ref_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(get_names(controller_->export_reference_interfaces()), ref_if_names);
+}
+
 TEST_F(OmniWheelDriveControllerTest, configure_succeeds_tf_prefix_no_namespace)
 {
   std::string odom_id = "odom";
@@ -427,9 +456,9 @@ TEST_F(OmniWheelDriveControllerTest, chainable_controller_chained_mode)
   }
 
   // Imitate preceding controllers by setting ordered_exported_reference_interfaces_
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(1.0);
-  controller_->ordered_exported_reference_interfaces_[1]->set_value(1.0);
-  controller_->ordered_exported_reference_interfaces_[2]->set_value(1.0);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(1.0));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[1]->set_value(1.0));
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[2]->set_value(1.0));
 
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
@@ -656,6 +685,60 @@ TEST_F(OmniWheelDriveControllerTest, command_with_zero_timestamp_is_accepted_wit
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   EXPECT_TRUE(deactivate_succeeds(controller_));
   EXPECT_TRUE(cleanup_succeeds(controller_));
+  executor.cancel();
+}
+
+// Regression test for https://github.com/ros-controls/ros2_controllers/issues/2779
+// A cmd_vel_timeout of 0.0 disables the timeout: an arbitrarily old command must be
+// preserved instead of being overridden with zero.
+TEST_F(OmniWheelDriveControllerTest, zero_cmd_vel_timeout_disables_timeout)
+{
+  ASSERT_EQ(
+    InitController(
+      wheel_names_, 0.0, {rclcpp::Parameter("cmd_vel_timeout", rclcpp::ParameterValue(0.0))}),
+    controller_interface::return_type::OK);
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+
+  ASSERT_TRUE(controller_->set_chained_mode(false));
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  // Call export_reference_interfaces() to populate ordered_exported_reference_interfaces_
+  controller_->export_reference_interfaces();
+  assignResourcesPosFeedback();
+
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  waitForSetup(executor);
+
+  // before any command arrives the stored command is NaN: this update exercises the
+  // NaN-warning path with its finite throttle period while the timeout is disabled
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  // publish a command with an explicit old nonzero timestamp, so its age at update time is
+  // deterministic and would be far expired for any positive cmd_vel_timeout
+  const rclcpp::Time command_stamp(1, 0, RCL_ROS_TIME);
+  publish_twist_timestamped(command_stamp);
+  // wait for msg is be published to the system
+  controller_->wait_for_twist(executor);
+
+  ASSERT_EQ(
+    controller_->update(
+      command_stamp + rclcpp::Duration::from_seconds(10.0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  std::vector<double> expected_wheels_vel_cmds = {-15.0, 5.0, 5.0, -15.0};
+  for (size_t i = 0; i < command_itfs_.size(); i++)
+  {
+    EXPECT_DOUBLE_EQ(command_itfs_[i]->get_optional().value(), expected_wheels_vel_cmds[i])
+      << "Wheels should not halt when cmd_vel_timeout is disabled";
+  }
+
+  // Deactivate and cleanup
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
   executor.cancel();
 }
 

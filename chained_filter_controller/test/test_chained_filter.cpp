@@ -17,8 +17,10 @@
 #include <gmock/gmock.h>
 
 #include <memory>
+#include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "controller_interface/controller_interface.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -122,6 +124,34 @@ TEST_F(ChainedFilterTest, state_interface_configuration_succeeds_when_wheels_are
     state_if_exported_conf[0]->get_name(), "test_chained_filter/wheel_left/filtered_position");
   EXPECT_EQ(state_if_exported_conf[0]->get_interface_name(), "filtered_position");
   EXPECT_EQ(state_if_exported_conf[0]->get_prefix_name(), "test_chained_filter/wheel_left");
+}
+
+TEST_F(ChainedFilterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpController();
+
+  const auto exported_names = [this]()
+  {
+    std::vector<std::string> names;
+    for (const auto & itf : controller_->export_state_interfaces())
+    {
+      names.push_back(itf->get_name());
+    }
+    return names;
+  };
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  const auto exported_if_names = exported_names();
+  ASSERT_FALSE(state_if_names.empty());
+  ASSERT_FALSE(exported_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(exported_names(), exported_if_names);
 }
 
 TEST_F(ChainedFilterTest, UpdateFilter)

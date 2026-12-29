@@ -8,6 +8,7 @@ This list summarizes important changes between Kilted Kaiju (previous) and Lyric
 battery_state_broadcaster
 *************************
 * 🚀 The battery_state_broadcaster was added 🎉 (`#1888 <https://github.com/ros-controls/ros2_controllers/pull/1888>`_).
+* Fixed ``capacity`` and ``design_capacity`` in ``~/battery_state`` resetting to ``0.0`` after deactivating and reactivating the broadcaster.
 
 state_interfaces_broadcaster
 *********************************
@@ -43,6 +44,10 @@ joint_state_broadcaster
 * Removed interfaces with other data types than double for publishing to ``dynamic_joint_states``. (`#2115 <https://github.com/ros-controls/ros2_controllers/pull/2115>`_)
 * ``dynamic_joint_states`` is not published anymore, and the parameter ``publish_dynamic_joint_states`` was removed.(`#2187 <https://github.com/ros-controls/ros2_controllers/pull/2187>`_)
 
+range_sensor_broadcaster
+*************************
+* Configuration rejects an unknown radiation type, a negative field of view, negative variance, or a minimum range greater than the maximum range. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
+
 omni_wheel_drive_controller
 *****************************
 * Parameter ``tf_frame_prefix_enable`` got deprecated and will be removed in a future release (`#2073 <https://github.com/ros-controls/ros2_controllers/pull/2073>`_).
@@ -64,16 +69,20 @@ joint_trajectory_controller
 * Ported the ROS 1 trajectory-replacement behavior via the ``allow_trajectory_replacement``  parameter. A trajectory arriving while another is executing is spliced into the active one instead of discarding it: the old path is followed up to the new start time, a velocity-continuous bridge is sampled at the handoff, and joints omitted from a partial goal continue and finish their original motion. (`#2419 <https://github.com/ros-controls/ros2_controllers/pull/2419>`_)
 * Added optional upsampling of positions-only action chunks, behind the new ``positions_upsampling.enable`` parameter (off by default). When enabled, positions-only messages on ``~/joint_trajectory`` are upsampled into a smooth global C2 cubic spline by solving the knot velocities, with timing synthesized from ``positions_upsampling.policy_frequency`` when absent. (`#2491 <https://github.com/ros-controls/ros2_controllers/pull/2491>`_)
 * On cancel, controllers with a position command interface now start the hold and the deceleration ramp from the last commanded state instead of the measured one, so the command no longer steps back by the following error, and the deceleration ramp now uses the right joint's state when ``command_joints`` is a subset of ``joints``. A non-finite measured position or velocity no longer produces a NaN first segment or hold command. The deceleration ramp ignores speed scaling. (`#2587 <https://github.com/ros-controls/ros2_controllers/pull/2587>`_)
+* Velocity tracking error is now computed in ``compute_error_for_joint()`` whenever a ``velocity`` state interface is present, regardless of the configured command interfaces. As a result, velocity path tolerances, goal tolerances (including ``constraints.stopped_velocity_tolerance``), action feedback, and ``~/controller_state`` error velocities are now enforced and published for setups without velocity or effort command interfaces (such as position-only command interfaces with velocity state feedback). Existing setups with noisy or lagging velocity feedback may need to adjust ``constraints.stopped_velocity_tolerance`` or set it to ``0.0`` to disable it. (`#2849 <https://github.com/ros-controls/ros2_controllers/pull/2849>`_)
+* The look-ahead sample at ``traj_time_ + update_period_`` now uses separate segment iterators instead of overwriting ``start_segment_itr`` and ``end_segment_itr`` from the ``traj_time_`` sample. As a result, ``before_last_point`` is now evaluated at ``traj_time_`` rather than one cycle early: path tolerances remain active on the final cycle before the last waypoint, and goal tolerance checks (and goal success) begin once ``traj_time_`` reaches the final point instead of one control cycle early across all interface configurations. (`#2849 <https://github.com/ros-controls/ros2_controllers/pull/2849>`_)
 
 pid_controller
 **************
 * Added parameter ``set_current_state_as_first_setpoint`` (default: true) to set the current state as the first setpoint when the controller is activated, helping to avoid large initial errors and sudden jumps in control output. (`#2205 <https://github.com/ros-controls/ros2_controllers/pull/2205>`_).
 * Added parameter ``reset_commands_at_deactivation`` (default: false) to reset the commands to 0.0 when the controller is deactivated. (`#2602 <https://github.com/ros-controls/ros2_controllers/pull/2602>`_).
+* Made parameter ``use_external_measured_states`` read-only so it cannot be changed after initialization (`#2890 <https://github.com/ros-controls/ros2_controllers/issues/2890>`_).
 
 steering_controllers_library
 *****************************
 * Parameter ``tf_frame_prefix`` added with the similar functionality to other controllers. (`#2080 <https://github.com/ros-controls/ros2_controllers/pull/2080>`_).
 * Set odometry service added to be used at runtime. (`#2244 <https://github.com/ros-controls/ros2_controllers/pull/2244>`_).
+* Add reference limiter to the steering controllers library. Its parameters and ``reference_timeout`` can be changed at runtime; ``position_feedback``, ``open_loop``, ``velocity_rolling_window_size``, ``base_frame_id``, ``odom_frame_id`` and the covariance diagonals are now read-only. The limited reference is published on ``~/cmd_vel_out``. (`#2413 <https://github.com/ros-controls/ros2_controllers/pull/2413>`_).
 * On deactivation, traction commands are set to ``0.0`` instead of ``NaN``, and steering commands keep their last value instead of being set to ``NaN``. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 * Without a valid reference, ``update()`` no longer blocks until the traction command interfaces are free, but retries in the next cycle. A failed write to one joint no longer skips the remaining joints. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 * Kinematics for single-drive tricycle added. (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
