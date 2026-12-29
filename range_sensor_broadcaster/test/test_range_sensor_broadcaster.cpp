@@ -25,6 +25,11 @@
 #include "rclcpp/executor.hpp"
 #include "rclcpp/executors.hpp"
 
+// An undefined macro evaluates to 0 in #if, which would silently skip the variance and its checks
+#ifndef SENSOR_MSGS_VERSION_MAJOR
+#error "SENSOR_MSGS_VERSION_MAJOR is not defined, see CMakeLists.txt"
+#endif
+
 using testing::IsEmpty;
 using testing::SizeIs;
 
