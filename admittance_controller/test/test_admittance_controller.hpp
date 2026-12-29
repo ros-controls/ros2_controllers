@@ -181,35 +181,21 @@ protected:
 
   void assign_interfaces()
   {
-<<<<<<< HEAD
     std::vector<hardware_interface::LoanedCommandInterface> command_ifs;
-    command_itfs_.reserve(joint_command_values_.size());
-    command_ifs.reserve(joint_command_values_.size());
-=======
-    std::vector<hardware_interface::LoanedCommandInterface> loaned_command_ifs;
     const size_t num_command_ifs = joint_names_.size() * command_interface_types_.size();
     command_itfs_.reserve(num_command_ifs);
-    loaned_command_ifs.reserve(num_command_ifs);
->>>>>>> 273dfc9 (Use configured Admittance interface order (#2677))
+    command_ifs.reserve(num_command_ifs);
 
     for (const auto & type : command_interface_types_)
     {
-<<<<<<< HEAD
-      auto command_itf = std::make_shared<hardware_interface::CommandInterface>(
-        joint_names_[i], command_interface_types_[0]);
-      std::ignore = command_itf->set_value(joint_command_values_[i]);
-      command_itfs_.emplace_back(command_itf);
-      command_ifs.emplace_back(command_itfs_.back(), nullptr);
-=======
       for (size_t i = 0; i < joint_names_.size(); ++i)
       {
         auto command_itf =
           std::make_shared<hardware_interface::CommandInterface>(joint_names_[i], type);
         std::ignore = command_itf->set_value(joint_command_values_[i]);
         command_itfs_.emplace_back(command_itf);
-        loaned_command_ifs.emplace_back(command_itfs_.back(), nullptr);
+        command_ifs.emplace_back(command_itfs_.back(), nullptr);
       }
->>>>>>> 273dfc9 (Use configured Admittance interface order (#2677))
     }
 
     auto sc_fts = semantic_components::ForceTorqueSensor(ft_sensor_name_);
@@ -223,13 +209,6 @@ protected:
 
     for (const auto & type : state_interface_types_)
     {
-<<<<<<< HEAD
-      auto state_itf = std::make_shared<hardware_interface::StateInterface>(
-        joint_names_[i], state_interface_types_[0]);
-      std::ignore = state_itf->set_value(joint_state_values_[i]);
-      state_itfs_.emplace_back(state_itf);
-      state_ifs.emplace_back(state_itfs_.back(), nullptr);
-=======
       for (size_t i = 0; i < joint_names_.size(); ++i)
       {
         auto state_itf =
@@ -238,9 +217,8 @@ protected:
         const double scale = type == "position" ? 1.0 : (type == "velocity" ? 0.1 : 0.01);
         std::ignore = state_itf->set_value(scale * joint_state_values_[i]);
         state_itfs_.emplace_back(state_itf);
-        loaned_state_ifs.emplace_back(state_itfs_.back(), nullptr);
+        state_ifs.emplace_back(state_itfs_.back(), nullptr);
       }
->>>>>>> 273dfc9 (Use configured Admittance interface order (#2677))
     }
 
     const std::vector<std::string> fts_itf_names = {"force.x",  "force.y",  "force.z",
