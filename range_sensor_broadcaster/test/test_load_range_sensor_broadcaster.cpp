@@ -40,7 +40,11 @@ TEST(TestLoadRangeSensorBroadcaster, load_controller)
   cm.set_parameter(
     {"test_range_sensor_broadcaster.type", "range_sensor_broadcaster/RangeSensorBroadcaster"});
 
-  ASSERT_NE(cm.load_controller("test_range_sensor_broadcaster"), nullptr);
+  const auto controller = cm.load_controller("test_range_sensor_broadcaster");
+  ASSERT_NE(controller, nullptr);
+  const auto node = controller->get_node();
+  EXPECT_EQ(node->get_parameter("sensor_name").as_string(), "range_sensor");
+  EXPECT_TRUE(node->describe_parameter("sensor_name").read_only);
 }
 
 int main(int argc, char ** argv)

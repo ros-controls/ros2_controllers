@@ -23,6 +23,14 @@
 
 namespace range_sensor_broadcaster
 {
+rclcpp::NodeOptions RangeSensorBroadcaster::define_custom_node_options() const
+{
+  auto options = controller_interface::ControllerInterface::define_custom_node_options();
+  // Let the parameter listener declare YAML overrides with their read-only descriptors.
+  options.automatically_declare_parameters_from_overrides(false);
+  return options;
+}
+
 controller_interface::CallbackReturn RangeSensorBroadcaster::on_init()
 {
   try
