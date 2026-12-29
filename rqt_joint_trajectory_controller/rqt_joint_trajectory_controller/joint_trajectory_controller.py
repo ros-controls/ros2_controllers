@@ -35,7 +35,6 @@ from .update_combo import update_combo
 
 # TODO:
 # - Better UI support for continuous joints (see DoubleEditor TODO)
-# - Can we load controller joints faster?, it's currently pretty slow
 # - If URDF is reloaded, allow to reset the whole plugin?
 # - Allow to configure:
 #   - URDF location
@@ -150,6 +149,7 @@ class JointTrajectoryController(Plugin):
         self._cm_ns = []  # Namespace of the selected controller manager
         self._joint_pos = {}  # name->pos map for joints of selected controller
         self._joint_names = []  # Ordered list of selected controller joints
+        self._joint_editors = []  # Cached DoubleEditor widgets for selected controller joints
         self._robot_joint_limits = {}  # Lazily evaluated on first use
         self._running_jtc = []  # Running controllers of the last controller list update
         self._pending_jtc_name = None  # Restored controller to select once the list is known
@@ -383,6 +383,7 @@ class JointTrajectoryController(Plugin):
         if jtc_info is None:
             return  # stopped since the last controller list update
         self._joint_names = _jtc_joint_names(jtc_info)
+        self._joint_editors = []
         for name in self._joint_names:
             self._joint_pos[name] = {}
 
@@ -393,6 +394,7 @@ class JointTrajectoryController(Plugin):
                 limits = self._robot_joint_limits[name]
                 joint_widget = DoubleEditor(limits["min_position"], limits["max_position"])
                 layout.addRow(name, joint_widget)
+                self._joint_editors.append(joint_widget)
                 # NOTE: Using partial instead of a lambda because lambdas
                 # "will not evaluate/look up the argument values before it is
                 # effectively called, breaking situations like using a loop
@@ -446,6 +448,7 @@ class JointTrajectoryController(Plugin):
 
         # Reset joint data
         self._joint_names = []
+        self._joint_editors = []
         self._joint_pos = {}
 
         # Enforce monitor mode (sending commands disabled)
@@ -529,12 +532,8 @@ class JointTrajectoryController(Plugin):
             except KeyError:
                 pass  # Can happen when first connected to controller
 
-    def _joint_widgets(self):  # TODO: Cache instead of compute every time?
-        widgets = []
-        layout = self._widget.joint_group.layout()
-        for row_id in range(layout.rowCount()):
-            widgets.append(layout.itemAt(row_id, QFormLayout.ItemRole.FieldRole).widget())
-        return widgets
+    def _joint_widgets(self):
+        return self._joint_editors
 
     def _update_tab_order(self):
         w = self._widget
