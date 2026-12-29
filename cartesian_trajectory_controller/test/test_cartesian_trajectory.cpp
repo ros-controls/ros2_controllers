@@ -15,6 +15,7 @@
 #include <gmock/gmock.h>
 
 #include <algorithm>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -236,7 +237,8 @@ TEST(TestCartesianTrajectory, synthesized_multi_waypoint_timing_respects_speed_l
   const std::vector<std::vector<double>> cases = {
     {0.0, 0.5, 1.0},  // even spacing: stays at the limit today
     {0.0, 1.0, 0.9},  // long segment, then short reversal: ~0.123 m/s today
-    {0.0, 1.0, 0.99}  // shorter reversal: ~0.128 m/s today
+    {0.0, 1.0, 0.99},      // shorter reversal: ~0.128 m/s today
+    {0.0, 1.0, 1.0, 0.99}  // repeated waypoint at the turning point
   };
 
   for (const auto & xs : cases)
@@ -269,9 +271,13 @@ TEST(TestCartesianTrajectory, synthesized_multi_waypoint_timing_respects_speed_l
       peak_linear = std::max(peak_linear, (p - p_prev).norm() / dt);
       p_prev = p;
     }
+    std::string waypoints;
+    for (const double x : xs)
+    {
+      waypoints += (waypoints.empty() ? "" : " -> ") + std::to_string(x);
+    }
     EXPECT_LE(peak_linear, max_linear + 1e-6)
-      << "waypoints x = " << xs[0] << " -> " << xs[1] << " -> " << xs[2] << " peak at "
-      << peak_linear << " m/s";
+      << "waypoints x = " << waypoints << " peak at " << peak_linear << " m/s";
   }
 }
 
