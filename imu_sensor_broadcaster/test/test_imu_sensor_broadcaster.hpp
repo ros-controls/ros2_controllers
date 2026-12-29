@@ -29,6 +29,7 @@
 #include "imu_sensor_broadcaster/imu_sensor_broadcaster.hpp"
 
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using controller_interface::deactivate_succeeds;
 
