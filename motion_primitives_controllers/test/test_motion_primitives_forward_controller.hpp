@@ -46,6 +46,7 @@
 #include "control_msgs/msg/motion_primitive.hpp"
 
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using controller_interface::deactivate_succeeds;
 
