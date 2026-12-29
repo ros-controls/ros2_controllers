@@ -86,6 +86,7 @@ controller_interface::CallbackReturn IMUSensorBroadcaster::on_configure(
     state_message_.linear_acceleration_covariance[i] =
       params_.static_covariance_linear_acceleration[i];
   }
+  input_message_ = state_message_;
 
   RCLCPP_DEBUG(get_node()->get_logger(), "configure successful");
   return CallbackReturn::SUCCESS;
@@ -125,9 +126,8 @@ controller_interface::CallbackReturn IMUSensorBroadcaster::on_deactivate(
 controller_interface::return_type IMUSensorBroadcaster::update_and_write_commands(
   const rclcpp::Time & time, const rclcpp::Duration & /*period*/)
 {
-  sensor_msgs::msg::Imu input_imu{state_message_};
-  imu_sensor_->get_values_as_message(input_imu);
-  do_transform(state_message_, input_imu, r_);
+  imu_sensor_->get_values_as_message(input_message_);
+  do_transform(state_message_, input_message_, r_);
 
   // same order as in on_export_state_interfaces_list()
   const std::array<double, 10> exported_values = {
