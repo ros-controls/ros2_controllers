@@ -347,6 +347,9 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
   {
     if (get_lifecycle_id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
     {
+      RCLCPP_WARN_THROTTLE(
+        get_node()->get_logger(), *(get_node()->get_clock()), 1000,
+        "Can't accept new commands. Controller is not active.");
       return;
     }
     input_joint_command_.set(*msg);
@@ -362,6 +365,9 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
       {
         if (get_lifecycle_id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
         {
+          RCLCPP_WARN_THROTTLE(
+            get_node()->get_logger(), *(get_node()->get_clock()), 1000,
+            "Can't accept new commands. Controller is not active.");
           return;
         }
         if (
