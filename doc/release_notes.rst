@@ -22,6 +22,14 @@ force_torque_sensor_broadcaster
 *******************************
 * Added support for transforming Wrench messages to a given list of target frames. This is useful when applications need force/torque data in their preferred coordinate frames. (`#2021 <https://github.com/ros-controls/ros2_controllers/pull/2021/files>`__).
 
+gps_sensor_broadcaster
+**********************
+* Made parameter ``frame_id`` read-only so it cannot be changed after initialization. Set it when loading the controller. (`#2858 <https://github.com/ros-controls/ros2_controllers/pull/2858>`_).
+
+pose_broadcaster
+****************
+* Made parameter ``frame_id`` read-only so it cannot be changed after initialization. Set it when loading the controller. (`#2858 <https://github.com/ros-controls/ros2_controllers/pull/2858>`_).
+
 diff_drive_controller
 *****************************
 * Parameter ``tf_frame_prefix_enable`` got deprecated and will be removed in a future release (`#1997 <https://github.com/ros-controls/ros2_controllers/pull/1997>`_).
