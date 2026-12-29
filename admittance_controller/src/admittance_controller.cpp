@@ -563,9 +563,10 @@ void AdmittanceController::read_state_from_hardware(
   bool nan_velocity = false;
   bool nan_acceleration = false;
 
+  // Blocks are ordered position, velocity, acceleration: count the enabled ones before each.
   constexpr size_t pos_ind = 0;
-  const size_t vel_ind = has_position_state_interface_;
-  const size_t acc_ind = vel_ind + has_velocity_state_interface_;
+  const size_t vel_ind = has_position_state_interface_ ? 1 : 0;
+  const size_t acc_ind = vel_ind + (has_velocity_state_interface_ ? 1 : 0);
   for (size_t joint_ind = 0; joint_ind < num_joints_; ++joint_ind)
   {
     if (has_position_state_interface_)
@@ -632,9 +633,10 @@ void AdmittanceController::write_state_to_hardware(
   const trajectory_msgs::msg::JointTrajectoryPoint & state_commanded)
 {
   // if any interface has nan values, assume state_commanded is the last command state
+  // Blocks are ordered position, velocity, acceleration: count the enabled ones before each.
   constexpr size_t pos_ind = 0;
-  const size_t vel_ind = has_position_command_interface_;
-  const size_t acc_ind = vel_ind + has_velocity_command_interface_;
+  const size_t vel_ind = has_position_command_interface_ ? 1 : 0;
+  const size_t acc_ind = vel_ind + (has_velocity_command_interface_ ? 1 : 0);
 
   auto logger = get_node()->get_logger();
 
