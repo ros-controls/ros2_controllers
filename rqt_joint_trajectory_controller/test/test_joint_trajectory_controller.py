@@ -217,32 +217,49 @@ class _FakeContext(QObject):
         super().__init__()
         self.node = Mock()
         self.node.get_namespace.return_value = "/"
+        self.widgets = []
 
     def serial_number(self):
         return 1
 
     def add_widget(self, widget):
-        pass
+        self.widgets.append(widget)
 
 
-def test_init_does_not_start_timers_before_initialization_finishes(monkeypatch):
+@pytest.fixture
+def qt_app():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     app = QApplication.instance() or QApplication([])
+    yield app
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
 
+
+@pytest.fixture
+def init_context(qt_app, monkeypatch):
     pkg_dir = str(Path(__file__).resolve().parents[1])
     monkeypatch.setattr(jtc_module, "get_package_share_directory", lambda _: pkg_dir)
     monkeypatch.setattr(double_editor_module, "get_package_share_directory", lambda _: pkg_dir)
     monkeypatch.setattr(jtc_module, "ControllerManagerLister", lambda _: Mock(return_value=[]))
+    monkeypatch.setattr(jtc_module, "subscribe_to_robot_description", lambda _: Mock())
+
+    ctx = _FakeContext()
+    yield ctx
+    for widget in ctx.widgets:
+        widget.deleteLater()
+    ctx.deleteLater()
+
+
+def test_init_does_not_start_timers_before_initialization_finishes(init_context, monkeypatch):
     monkeypatch.setattr(
         jtc_module,
         "subscribe_to_robot_description",
         Mock(side_effect=RuntimeError("interrupted")),
     )
 
-    ctx = _FakeContext()
     plugin = JointTrajectoryController.__new__(JointTrajectoryController)
     with pytest.raises(RuntimeError):
-        plugin.__init__(ctx)
+        plugin.__init__(init_context)
 
     assert not plugin._update_cm_list_timer.isActive()
     assert not plugin._update_jtc_list_timer.isActive()
@@ -251,24 +268,9 @@ def test_init_does_not_start_timers_before_initialization_finishes(monkeypatch):
     assert plugin._state_sub is None
     plugin._update_jtc_list()
 
-    plugin.deleteLater()
-    ctx.deleteLater()
-    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    app.processEvents()
 
-
-def test_init_starts_polling_timers_after_setup_completes(monkeypatch):
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    app = QApplication.instance() or QApplication([])
-
-    pkg_dir = str(Path(__file__).resolve().parents[1])
-    monkeypatch.setattr(jtc_module, "get_package_share_directory", lambda _: pkg_dir)
-    monkeypatch.setattr(double_editor_module, "get_package_share_directory", lambda _: pkg_dir)
-    monkeypatch.setattr(jtc_module, "ControllerManagerLister", lambda _: Mock(return_value=[]))
-    monkeypatch.setattr(jtc_module, "subscribe_to_robot_description", lambda _: Mock())
-
-    ctx = _FakeContext()
-    plugin = JointTrajectoryController(ctx)
+def test_init_starts_polling_timers_after_setup_completes(init_context):
+    plugin = JointTrajectoryController(init_context)
 
     assert plugin._update_cm_list_timer.isActive()
     assert plugin._update_jtc_list_timer.isActive()
@@ -279,8 +281,3 @@ def test_init_starts_polling_timers_after_setup_completes(monkeypatch):
     plugin.shutdown_plugin()
     assert not plugin._update_cm_list_timer.isActive()
     assert not plugin._update_jtc_list_timer.isActive()
-
-    plugin.deleteLater()
-    ctx.deleteLater()
-    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    app.processEvents()
