@@ -297,17 +297,19 @@ TEST_F(AdmittanceControllerTest, inactive_reference_is_not_replayed_after_activa
   ASSERT_EQ(SetUpController(), controller_interface::return_type::OK);
   ASSERT_TRUE(configure_succeeds(controller_));
 
+  auto wrench_publisher = command_publisher_node_->create_publisher<ControllerCommandWrenchMsg>(
+    "/test_admittance_controller/wrench_reference", rclcpp::SystemDefaultsQoS());
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(controller_->get_node()->get_node_base_interface());
-  for (size_t i = 0; i < 100 && command_publisher_node_->count_subscribers(
-                                  joint_command_publisher_->get_topic_name()) == 0;
+  for (size_t i = 0; i < 100 && (joint_command_publisher_->get_subscription_count() == 0 ||
+                                 wrench_publisher->get_subscription_count() == 0);
        ++i)
   {
     executor.spin_some();
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
-  ASSERT_GT(
-    command_publisher_node_->count_subscribers(joint_command_publisher_->get_topic_name()), 0u);
+  ASSERT_GT(joint_command_publisher_->get_subscription_count(), 0u);
+  ASSERT_GT(wrench_publisher->get_subscription_count(), 0u);
 
   trajectory_msgs::msg::JointTrajectoryPoint point;
   for (size_t i = 0; i < joint_state_values_.size(); ++i)
@@ -315,8 +317,19 @@ TEST_F(AdmittanceControllerTest, inactive_reference_is_not_replayed_after_activa
     point.positions.push_back(joint_state_values_[i] + 0.05 * static_cast<double>(i + 1));
   }
   point.velocities.assign(joint_state_values_.size(), 0.0);
+  ControllerCommandWrenchMsg wrench;
+  wrench.wrench.force.x = 7.0;
   joint_command_publisher_->publish(point);
+  wrench_publisher->publish(wrench);
   controller_->wait_for_commands(executor, std::chrono::milliseconds(100));
+
+  // check before activation, which clears the buffers and would hide an accepted message
+  const auto buffered_joint_command = controller_->input_joint_command_.try_get();
+  ASSERT_TRUE(buffered_joint_command.has_value());
+  EXPECT_TRUE(buffered_joint_command->positions.empty());
+  const auto buffered_wrench_command = controller_->input_wrench_command_.try_get();
+  ASSERT_TRUE(buffered_wrench_command.has_value());
+  EXPECT_DOUBLE_EQ(buffered_wrench_command->wrench.force.x, 0.0);
 
   ASSERT_TRUE(activate_succeeds(controller_));
   broadcast_tfs();
