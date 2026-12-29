@@ -22,7 +22,7 @@ from unittest.mock import Mock
 import pytest
 from python_qt_binding import loadUi
 from python_qt_binding.QtCore import QEvent, QObject, Qt
-from python_qt_binding.QtWidgets import QApplication, QWidget
+from python_qt_binding.QtWidgets import QApplication, QFormLayout, QWidget
 
 from rqt_joint_trajectory_controller import double_editor as double_editor_module
 from rqt_joint_trajectory_controller import joint_trajectory_controller as jtc_module
@@ -185,6 +185,7 @@ def test_load_jtc_logs_joint_name_if_widget_creation_fails(monkeypatch):
         _on_jtc_enabled=Mock(),
         _update_tab_order=Mock(),
         _state_cb=Mock(),
+        _update_single_cmd_cb=Mock(),
         _on_joint_state_change=Mock(),
         jointStateChanged=Mock(),
     )
@@ -285,6 +286,68 @@ def test_init_starts_polling_timers_after_setup_completes(init_context):
     assert not plugin._update_jtc_list_timer.isActive()
 
 
+def test_double_editor_caches_ui_file_lookup(qt_app, monkeypatch):
+    pkg_dir = Path(__file__).resolve().parents[1]
+    get_share = Mock(return_value=str(pkg_dir))
+    monkeypatch.setattr(double_editor_module.DoubleEditor, "_ui_file", None)
+    monkeypatch.setattr(double_editor_module, "get_package_share_directory", get_share)
+
+    first = double_editor_module.DoubleEditor(-1.0, 1.0)
+    second = double_editor_module.DoubleEditor(-2.0, 2.0)
+
+    assert get_share.call_count == 1
+    first.deleteLater()
+    second.deleteLater()
+
+
+def test_joint_widgets_are_cached_on_load_and_cleared_on_unload(qt_app, monkeypatch):
+    created = []
+
+    def fake_editor(min_val, max_val):
+        editor = QWidget()
+        editor.valueChanged = Mock()
+        created.append(editor)
+        return editor
+
+    monkeypatch.setattr(jtc_module, "DoubleEditor", fake_editor)
+    jtc = SimpleNamespace(
+        name="arm_controller",
+        required_state_interfaces=["joint1/position", "joint2/position"],
+    )
+    joint_group = QWidget()
+    joint_group.setLayout(QFormLayout())
+    plugin = SimpleNamespace(
+        _running_jtc=[jtc],
+        _jtc_name="arm_controller",
+        _cm_ns="/controller_manager",
+        _joint_pos={},
+        _joint_editors=[],
+        _robot_joint_limits={
+            "joint1": {"min_position": -1.0, "max_position": 1.0},
+            "joint2": {"min_position": -1.0, "max_position": 1.0},
+        },
+        _widget=SimpleNamespace(joint_group=joint_group, enable_button=Mock()),
+        _node=Mock(),
+        _on_jtc_enabled=Mock(),
+        _update_tab_order=Mock(),
+        _state_cb=Mock(),
+        _update_single_cmd_cb=Mock(),
+        _on_joint_state_change=Mock(),
+        _unregister_state_sub=Mock(),
+        _unregister_cmd_pub=Mock(),
+        jointStateChanged=Mock(),
+    )
+
+    JointTrajectoryController._load_jtc(plugin)
+    assert JointTrajectoryController._joint_widgets(plugin) == created
+    assert len(created) == 2
+
+    JointTrajectoryController._unload_jtc(plugin)
+    assert JointTrajectoryController._joint_widgets(plugin) == []
+
+    joint_group.deleteLater()
+
+
 def _tab_focus_chain(start):
     chain = []
     cur = start
@@ -332,6 +395,7 @@ def test_tab_order_follows_top_to_bottom_layout(qt_app, monkeypatch):
         _cm_ns="/controller_manager",
         _joint_pos={},
         _joint_names=[],
+        _joint_editors=[],
         _running_jtc=[jtc1, jtc2],
         _jtc_name="arm_controller",
         _robot_joint_limits={
