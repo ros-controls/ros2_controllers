@@ -6,7 +6,77 @@ This list summarizes important changes between Humble (previous) and Jazzy (curr
 
 gripper_action_controller
 *****************************
+<<<<<<< HEAD
 The ``effort_controllers/GripperActionController`` and ``position_controllers/GripperActionController`` will be removed. The ``parallel_gripper_action_controller/GripperActionController`` should be used instead. `(#1652 <https://github.com/ros-controls/ros2_controllers/pull/1652>`__).
+=======
+* The controllers no longer export ``generate_parameter_library`` to downstream packages: they depend on it only at build time and on ``generate_parameter_library_runtime_cpp`` at runtime, so that the code generator is not installed on the target system. Packages that call ``generate_parameter_library()`` have to add ``find_package(generate_parameter_library REQUIRED)`` and the dependency in their ``package.xml`` themselves, see the `generate_parameter_library README <https://github.com/ros-tooling/generate_parameter_library#readme>`__. (`#2846 <https://github.com/ros-controls/ros2_controllers/pull/2846>`__)
+
+  .. code-block:: cmake
+
+     # Old: generate_parameter_library was found through e.g. steering_controllers_library
+     find_package(steering_controllers_library REQUIRED)
+     generate_parameter_library(my_controller_parameters src/my_controller_parameters.yaml)
+
+     # New
+     find_package(steering_controllers_library REQUIRED)
+     find_package(generate_parameter_library REQUIRED)
+     generate_parameter_library(my_controller_parameters src/my_controller_parameters.yaml)
+
+  .. code-block:: xml
+
+     <!-- New: add to package.xml -->
+     <build_depend>generate_parameter_library</build_depend>
+     <depend>generate_parameter_library_runtime_cpp</depend>
+
+joint_state_broadcaster
+*****************************
+* Removed interfaces with other data types than double for publishing to ``dynamic_joint_states``. (`#2115 <https://github.com/ros-controls/ros2_controllers/pull/2115>`_).
+  Use a custom controller for publishing non-double interfaces.
+* Parameter ``publish_dynamic_joint_states`` is removed. (`#2107 <https://github.com/ros-controls/ros2_controllers/pull/2107>`_, `#2187 <https://github.com/ros-controls/ros2_controllers/pull/2187>`_)
+  For publishing non-standard interfaces, consider using alternatives:
+
+  * :ref:`state_interfaces_broadcaster <state_interfaces_broadcaster_userdoc>` for broadcasting arbitrary state interfaces
+  * :ref:`gpio_controllers <gpio_controllers_userdoc>` for GPIO and custom hardware interfaces
+  * `pal_statistics <https://github.com/pal-robotics/pal_statistics>`_ for flexible runtime statistics publishing
+
+range_sensor_broadcaster
+*****************************
+* Invalid sensor metadata is now rejected: ``radiation_type`` must be ``0`` or ``1``, ``field_of_view`` and ``variance`` must not be negative, and ``min_range`` must not exceed ``max_range``. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
+  Set both limits if ``max_range`` is below the default ``min_range`` of ``0.52``:
+
+  .. code-block:: yaml
+
+     # Old: accepted, but min_range (default 0.52) is greater than max_range
+     max_range: 0.3
+
+     # New
+     min_range: 0.02
+     max_range: 0.3
+
+effort_controllers
+*****************************
+* ``effort_controllers/JointGroupEffortController`` is deprecated. Use :ref:`forward_command_controller <forward_command_controller_userdoc>` instead by adding the ``interface_name`` parameter and set it to ``effort``. (`#1913 <https://github.com/ros-controls/ros2_controllers/pull/1913>`_).
+
+joint_trajectory_controller
+*****************************
+* The default value of the ``constraints.goal_time`` parameter changed from ``0.0`` to ``10.0`` seconds and its semantics changed.
+  Previously ``goal_time`` of ``0.0`` meant that the controller would wait a potentially infinite amount of time for the goal to be reached.
+  Now, any **negative** ``goal_time`` (e.g. ``-1.0``) means the controller will wait indefinitely, while ``0.0`` disables the grace period so the goal must be reached on time, and positive values set a finite grace period in seconds.
+  Configurations that relied on the old default or on ``goal_time: 0.0`` for an infinite timeout must set ``constraints.goal_time`` to a negative value (e.g. ``-1.0``) explicitly.
+  Note that ``cmd_timeout`` only activates when ``cmd_timeout > constraints.goal_time``; with the new default timeout feature setups relying on ``cmd_timeout`` (e.g. to hold position at the end of the trajectory) must set ``constraints.goal_time`` accordingly.
+  The ``action_execution_timeout`` parameter is removed.
+* With a position command interface, cancelling a goal now holds, or decelerates to, the last commanded position instead of the last measured one.
+  Anchoring to the measured position stepped the command backward by the following error in a single control period, which reads downstream as a large, unintended deceleration.
+* The deceleration ramp on cancel now ignores speed scaling: it starts from the joints' actual velocity and decelerates at ``max_deceleration_on_cancel`` in wall-clock time.
+
+position_controllers
+*****************************
+* ``position_controllers/JointGroupPositionController`` is deprecated. Use :ref:`forward_command_controller <forward_command_controller_userdoc>` instead by adding the ``interface_name`` parameter and set it to ``position``. (`#1913 <https://github.com/ros-controls/ros2_controllers/pull/1913>`_).
+
+velocity_controllers
+*****************************
+*  ``velocity_controllers/JointGroupVelocityController`` is deprecated. Use :ref:`forward_command_controller <forward_command_controller_userdoc>` instead by adding the ``interface_name`` parameter and set it to ``velocity``. (`#1913 <https://github.com/ros-controls/ros2_controllers/pull/1913>`_).
+>>>>>>> 307f371 (Reject invalid range sensor metadata (#2777))
 
 diff_drive_controller
 *****************************

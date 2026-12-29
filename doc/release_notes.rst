@@ -37,6 +37,22 @@ joint_state_broadcaster
 ************************
 * Make all parameters read-only (the never got re-evaluated after initialization anyways). (`#2064 <https://github.com/ros-controls/ros2_controllers/pull/2064>`_)
 * Added parameter ``publish_dynamic_joint_states`` to enable/disable publishing of dynamic joint states. (`#2064 <https://github.com/ros-controls/ros2_controllers/pull/2064>`_)
+<<<<<<< HEAD
+=======
+* Removed interfaces with other data types than double for publishing to ``dynamic_joint_states``. (`#2115 <https://github.com/ros-controls/ros2_controllers/pull/2115>`_)
+* ``dynamic_joint_states`` is not published anymore, and the parameter ``publish_dynamic_joint_states`` was removed.(`#2187 <https://github.com/ros-controls/ros2_controllers/pull/2187>`_)
+
+range_sensor_broadcaster
+*************************
+* Configuration rejects an unknown radiation type, a negative field of view, negative variance, or a minimum range greater than the maximum range. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
+
+omni_wheel_drive_controller
+*****************************
+* Parameter ``tf_frame_prefix_enable`` got deprecated and will be removed in a future release (`#2073 <https://github.com/ros-controls/ros2_controllers/pull/2073>`_).
+* Now any tilde ("~") character in ``tf_frame_prefix`` is substituted with node namespace. (`#2073 <https://github.com/ros-controls/ros2_controllers/pull/2073>`_).
+* Set odometry service added to be used at runtime. (`#2148 <https://github.com/ros-controls/ros2_controllers/pull/2148>`_).
+* A failed write to one wheel command interface is logged correctly now. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
+>>>>>>> 307f371 (Reject invalid range sensor metadata (#2777))
 
 joint_trajectory_controller
 *****************************
