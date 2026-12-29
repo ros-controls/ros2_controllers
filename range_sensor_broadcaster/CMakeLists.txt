@@ -23,6 +23,7 @@ foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
 endforeach()
 # only needed at build time, so it is not exported to downstream packages
 find_package(generate_parameter_library REQUIRED)
+add_compile_definitions(SENSOR_MSGS_VERSION_MAJOR=${sensor_msgs_VERSION_MAJOR})
 
 
 generate_parameter_library(range_sensor_broadcaster_parameters
