@@ -36,6 +36,20 @@ joint_state_broadcaster
   * :ref:`gpio_controllers <gpio_controllers_userdoc>` for GPIO and custom hardware interfaces
   * `pal_statistics <https://github.com/pal-robotics/pal_statistics>`_ for flexible runtime statistics publishing
 
+range_sensor_broadcaster
+*****************************
+* Invalid sensor metadata is now rejected: ``radiation_type`` must be ``0`` or ``1``, ``field_of_view`` and ``variance`` must not be negative, and ``min_range`` must not exceed ``max_range``. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
+  Set both limits if ``max_range`` is below the default ``min_range`` of ``0.52``:
+
+  .. code-block:: yaml
+
+     # Old: accepted, but min_range (default 0.52) is greater than max_range
+     max_range: 0.3
+
+     # New
+     min_range: 0.02
+     max_range: 0.3
+
 effort_controllers
 *****************************
 * ``effort_controllers/JointGroupEffortController`` is deprecated. Use :ref:`forward_command_controller <forward_command_controller_userdoc>` instead by adding the ``interface_name`` parameter and set it to ``effort``. (`#1913 <https://github.com/ros-controls/ros2_controllers/pull/1913>`_).
