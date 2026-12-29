@@ -70,6 +70,7 @@ class TestableAdmittanceController : public admittance_controller::AdmittanceCon
   FRIEND_TEST(AdmittanceControllerTest, all_parameters_set_configure_success);
   FRIEND_TEST(AdmittanceControllerTest, check_interfaces);
   FRIEND_TEST(AdmittanceControllerTest, activate_success);
+  FRIEND_TEST(AdmittanceControllerTest, permuted_interfaces_route_by_name);
   FRIEND_TEST(AdmittanceControllerTest, receive_message_and_publish_updated_status);
   FRIEND_TEST(AdmittanceControllerTest, check_frame_ids_in_controller_state);
 
@@ -217,7 +218,9 @@ protected:
       {
         auto state_itf =
           std::make_shared<hardware_interface::StateInterface>(joint_names_[i], type);
-        std::ignore = state_itf->set_value(type == "position" ? joint_state_values_[i] : 0.0);
+        // distinct values per type, to detect mixed-up interfaces
+        const double scale = type == "position" ? 1.0 : (type == "velocity" ? 0.1 : 0.01);
+        std::ignore = state_itf->set_value(scale * joint_state_values_[i]);
         state_itfs_.emplace_back(state_itf);
         loaned_state_ifs.emplace_back(state_itfs_.back(), nullptr);
       }

@@ -16,7 +16,9 @@
 
 #include "test_admittance_controller.hpp"
 
+#include <limits>
 #include <memory>
+#include <string>
 #include <vector>
 
 // Test on_init returns ERROR when a required parameter is missing
@@ -306,6 +308,11 @@ TEST_F(AdmittanceControllerTest, acceleration_only_command_interface_does_not_cr
   ASSERT_TRUE(configure_succeeds(controller_));
   ASSERT_TRUE(activate_succeeds(controller_));
 
+  // invalidate the commands to detect missing writes
+  for (const auto & interface : command_itfs_)
+  {
+    ASSERT_TRUE(interface->set_value(std::numeric_limits<double>::quiet_NaN()));
+  }
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
     controller_interface::return_type::OK);
@@ -318,11 +325,13 @@ TEST_F(AdmittanceControllerTest, acceleration_only_command_interface_does_not_cr
 TEST_F(AdmittanceControllerTest, permuted_interfaces_route_by_name)
 {
   command_interface_types_ = {"position", "velocity"};
-  state_interface_types_ = {"position", "velocity"};
-  const std::vector<std::string> permuted_interfaces = {"velocity", "position"};
+  state_interface_types_ = {"position", "velocity", "acceleration"};
+  const std::vector<std::string> permuted_command_interfaces = {"velocity", "position"};
+  const std::vector<std::string> permuted_state_interfaces = {
+    "position", "acceleration", "velocity"};
   const std::vector<rclcpp::Parameter> overrides = {
-    rclcpp::Parameter("command_interfaces", permuted_interfaces),
-    rclcpp::Parameter("state_interfaces", permuted_interfaces),
+    rclcpp::Parameter("command_interfaces", permuted_command_interfaces),
+    rclcpp::Parameter("state_interfaces", permuted_state_interfaces),
     rclcpp::Parameter("admittance.selected_axes", std::vector<bool>(6, false)),
     rclcpp::Parameter("admittance.stiffness", std::vector<double>(6, 0.0)),
     rclcpp::Parameter("gravity_compensation.CoG.force", 0.0)};
@@ -343,6 +352,18 @@ TEST_F(AdmittanceControllerTest, permuted_interfaces_route_by_name)
     EXPECT_EQ(state_names[i], state_itfs_[i]->get_name());
   }
   ASSERT_TRUE(activate_succeeds(controller_));
+  for (size_t i = 0; i < joint_names_.size(); ++i)
+  {
+    EXPECT_DOUBLE_EQ(controller_->joint_state_.positions[i], joint_state_values_[i]);
+    EXPECT_DOUBLE_EQ(controller_->joint_state_.velocities[i], 0.1 * joint_state_values_[i]);
+    EXPECT_DOUBLE_EQ(controller_->joint_state_.accelerations[i], 0.01 * joint_state_values_[i]);
+  }
+
+  // invalidate the commands to detect missing writes
+  for (const auto & interface : command_itfs_)
+  {
+    ASSERT_TRUE(interface->set_value(std::numeric_limits<double>::quiet_NaN()));
+  }
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
     controller_interface::return_type::OK);
@@ -350,7 +371,9 @@ TEST_F(AdmittanceControllerTest, permuted_interfaces_route_by_name)
   for (size_t i = 0; i < joint_names_.size(); ++i)
   {
     EXPECT_NEAR(command_itfs_[i]->get_optional().value(), joint_state_values_[i], COMMON_THRESHOLD);
-    EXPECT_DOUBLE_EQ(command_itfs_[joint_names_.size() + i]->get_optional().value(), 0.0);
+    EXPECT_NEAR(
+      command_itfs_[joint_names_.size() + i]->get_optional().value(), 0.1 * joint_state_values_[i],
+      COMMON_THRESHOLD);
   }
 }
 
