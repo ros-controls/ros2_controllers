@@ -4,6 +4,27 @@ Migration Guides: Kilted Kaiju to Lyrical Luth
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 This list summarizes important changes between Kilted Kaiju (previous) and Lyrical Luth (current) releases, where changes to user code might be necessary.
 
+General
+*****************************
+* The controllers no longer export ``generate_parameter_library`` to downstream packages: they depend on it only at build time and on ``generate_parameter_library_runtime_cpp`` at runtime, so that the code generator is not installed on the target system. Packages that call ``generate_parameter_library()`` have to add ``find_package(generate_parameter_library REQUIRED)`` and the dependency in their ``package.xml`` themselves, see the `generate_parameter_library README <https://github.com/ros-tooling/generate_parameter_library#readme>`__. (`#2846 <https://github.com/ros-controls/ros2_controllers/pull/2846>`__)
+
+  .. code-block:: cmake
+
+     # Old: generate_parameter_library was found through e.g. steering_controllers_library
+     find_package(steering_controllers_library REQUIRED)
+     generate_parameter_library(my_controller_parameters src/my_controller_parameters.yaml)
+
+     # New
+     find_package(steering_controllers_library REQUIRED)
+     find_package(generate_parameter_library REQUIRED)
+     generate_parameter_library(my_controller_parameters src/my_controller_parameters.yaml)
+
+  .. code-block:: xml
+
+     <!-- New: add to package.xml -->
+     <build_depend>generate_parameter_library</build_depend>
+     <depend>generate_parameter_library_runtime_cpp</depend>
+
 joint_state_broadcaster
 *****************************
 * Removed interfaces with other data types than double for publishing to ``dynamic_joint_states``. (`#2115 <https://github.com/ros-controls/ros2_controllers/pull/2115>`_).
@@ -53,3 +74,36 @@ omni_wheel_drive_controller
 *****************************
 * Instead of using ``tf_frame_prefix_enable:=false``, set an empty ``tf_frame_prefix:=""`` parameter instead. (`#2073 <https://github.com/ros-controls/ros2_controllers/pull/2073>`_).
 * For using node namespace as tf prefix: Set ``tf_frame_prefix:="~"``, where the ("~") character is substituted with node namespace. (`#2073 <https://github.com/ros-controls/ros2_controllers/pull/2073>`_).
+
+tricycle_steering_controller
+*****************************
+* Use tricycle_steering_controller instead of tricycle_controller for single-drive tricycle steering (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
+  Necessary changes can be found `here <https://github.com/ros-controls/gz_ros2_control/pull/865/changes>`_ and are summarized in the following:
+
+  * ROS parameters
+
+  .. code:: yaml
+
+    # parameters to be changed from tricycle_controller
+    traction_joint_name: traction_joint
+    steering_joint_name: steering_joint
+    wheel_radius: 0.3
+    cmd_vel_timeout: 500
+
+    # to tricycle_steering_controller
+    traction_joints_names: ["traction_joint"]
+    steering_joints_names: ["steering_joint"]
+    traction_wheels_radius: 0.3
+    reference_timeout: 0.5 # In seconds.
+    reduce_wheel_speed_until_steering_reached: true # is default false
+
+    # remove parameters
+    odom_only_twist: false
+    publish_ackermann_command: true
+
+  * ROS command topic changed from ``/tricycle_controller/cmd_vel`` to ``/tricycle_controller/reference``.
+  * Limiters: While tricycle_controller had limiters of the command interfaces does tricycle_steering_controller instead have limiters for the reference velocity. Update the URDF to enforce command limits from the ressource_manager, and add ``limits.angular.z`` and ``limits.linear.x`` if necessary.
+
+tricycle_controller
+*****************************
+See tricycle_steering_controller above.
