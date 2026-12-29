@@ -18,16 +18,6 @@ state_interfaces_broadcaster
 *********************************
 * 🚀 The state_interfaces_broadcaster was added 🎉 (`#2006 <https://github.com/ros-controls/ros2_controllers/pull/2006>`_).
 
-<<<<<<< HEAD
-=======
-cartesian_trajectory_controller
-*******************************
-* 🚀 The cartesian_trajectory_controller was added 🎉. It extends the joint_trajectory_controller to follow end-effector pose trajectories, using Cartesian interpolation and differential inverse kinematics (`#2664 <https://github.com/ros-controls/ros2_controllers/pull/2664>`_).
-
-force_torque_sensor_broadcaster
-*******************************
-* Added support for transforming Wrench messages to a given list of target frames. This is useful when applications need force/torque data in their preferred coordinate frames. (`#2021 <https://github.com/ros-controls/ros2_controllers/pull/2021/files>`__).
-
 gps_sensor_broadcaster
 **********************
 * Made parameter ``frame_id`` read-only so it cannot be changed after initialization. Set it when loading the controller. (`#2858 <https://github.com/ros-controls/ros2_controllers/pull/2858>`_).
@@ -36,7 +26,6 @@ pose_broadcaster
 ****************
 * Made parameter ``frame_id`` read-only so it cannot be changed after initialization. Set it when loading the controller. (`#2858 <https://github.com/ros-controls/ros2_controllers/pull/2858>`_).
 
->>>>>>> 75585b9 (Make frame_id read-only in pose and GPS broadcasters (#2858))
 diff_drive_controller
 *****************************
 * The twist message on ``~/cmd_vel`` is now required to be of stamped type (`#812 <https://github.com/ros-controls/ros2_controllers/pull/812>`_).
