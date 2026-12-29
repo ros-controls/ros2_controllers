@@ -171,7 +171,7 @@ IMUSensorBroadcaster::on_export_state_interfaces_list()
   auto add_interface = [&](const std::string & name, double value)
   {
     auto si = std::make_shared<hardware_interface::StateInterface>(export_prefix, name);
-    si->set_value(value);
+    std::ignore = si->set_value(value);
     exported_state_interfaces.push_back(si);
   };
 

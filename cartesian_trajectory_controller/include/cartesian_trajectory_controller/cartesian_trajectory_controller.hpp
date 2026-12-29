@@ -60,7 +60,7 @@ public:
 
 protected:
   /// Convert an incoming Cartesian chunk into a joint trajectory and install it into JTC.
-  void reference_callback(std::shared_ptr<trajectory_msgs::msg::MultiDOFJointTrajectory> msg);
+  void reference_callback(std::shared_ptr<const trajectory_msgs::msg::MultiDOFJointTrajectory> msg);
 
   /// Build the joint trajectory for a Cartesian message; false drops the message.
   bool build_joint_trajectory(

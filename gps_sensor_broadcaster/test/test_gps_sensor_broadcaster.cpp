@@ -39,6 +39,7 @@
 #include "sensor_msgs/msg/nav_sat_fix.hpp"
 
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using hardware_interface::LoanedStateInterface;
 using lifecycle_msgs::msg::State;
@@ -118,19 +119,20 @@ public:
     gps_broadcaster_->assign_interfaces({}, std::move(state_ifs));
   }
 
-  sensor_msgs::msg::NavSatFix subscribe_and_get_message(const std::string & stage = "while active")
+  sensor_msgs::msg::NavSatFix subscribe_and_get_message(
+    const std::string & stage = "while active", const rclcpp::Time & update_time = rclcpp::Time{})
   {
     rclcpp::Node test_subscription_node("test_subscription_node");
     auto subscription = test_subscription_node.create_subscription<sensor_msgs::msg::NavSatFix>(
       "/test_gps_sensor_broadcaster/gps/fix", 10,
-      [](const sensor_msgs::msg::NavSatFix::SharedPtr) {});
+      [](const sensor_msgs::msg::NavSatFix::ConstSharedPtr) {});
     rclcpp::WaitSet wait_set;
     wait_set.add_subscription(subscription);
     rclcpp::MessageInfo msg_info;
     sensor_msgs::msg::NavSatFix gps_msg;
     for (size_t attempt = 0; attempt < 50; ++attempt)
     {
-      gps_broadcaster_->update(rclcpp::Time{}, rclcpp::Duration::from_seconds(0));
+      gps_broadcaster_->update(update_time, rclcpp::Duration::from_seconds(0));
       if (
         wait_set.wait(std::chrono::milliseconds{20}).kind() == rclcpp::WaitResultKind::Ready &&
         subscription->take(gps_msg, msg_info))
@@ -243,6 +245,25 @@ TEST_F(GPSSensorBroadcasterTest, frame_id_parameter_is_read_only)
   EXPECT_EQ(subscribe_and_get_message("after reactivation").header.frame_id, frame);
 }
 
+TEST_F(GPSSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  const auto node_options = create_node_options_with_overriden_parameters(
+    {sensor_name_param_, frame_id_, {"read_covariance_from_interface", true}});
+  const auto result = gps_broadcaster_->init(
+    create_ctrl_params(node_options, ros2_control_test_assets::minimal_robot_urdf));
+  ASSERT_EQ(result, controller_interface::return_type::OK);
+
+  ASSERT_TRUE(configure_succeeds(gps_broadcaster_));
+  const auto cmd_if_names = gps_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = gps_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, ::testing::SizeIs(8lu));
+
+  ASSERT_TRUE(cleanup_succeeds(gps_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(gps_broadcaster_));
+  EXPECT_EQ(gps_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(gps_broadcaster_->state_interface_configuration().names, state_if_names);
+}
+
 TEST_F(
   GPSSensorBroadcasterTest, whenBroadcasterIsActiveShouldPublishNavSatMsgWithCovarianceSetToZero)
 {
@@ -331,4 +352,22 @@ TEST_F(
     {sensor_values_[5], 0.0, 0.0, 0.0, sensor_values_[6], 0.0, 0.0, 0.0, sensor_values_[7]}};
   ASSERT_THAT(gps_msg.position_covariance, ::testing::ElementsAreArray(expected_covariance));
   ASSERT_THAT(gps_msg.position_covariance_type, COVARIANCE_TYPE_DIAGONAL_KNOWN);
+}
+
+TEST_F(GPSSensorBroadcasterTest, update_time_should_stamp_published_message)
+{
+  const auto node_options =
+    create_node_options_with_overriden_parameters({sensor_name_param_, frame_id_});
+  ASSERT_EQ(
+    gps_broadcaster_->init(
+      create_ctrl_params(node_options, ros2_control_test_assets::minimal_robot_urdf)),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(configure_succeeds(gps_broadcaster_));
+  setup_gps_broadcaster();
+  ASSERT_TRUE(activate_succeeds(gps_broadcaster_));
+
+  const rclcpp::Time update_time(123, 456, RCL_ROS_TIME);
+  const auto message = subscribe_and_get_message("while active", update_time);
+  EXPECT_EQ(message.header.stamp.sec, 123);
+  EXPECT_EQ(message.header.stamp.nanosec, 456u);
 }
