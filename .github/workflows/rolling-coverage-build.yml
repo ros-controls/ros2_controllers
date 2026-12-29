@@ -12,6 +12,7 @@ on:
       - '**.cpp'
       - '**.py'
       - '**.yaml'
+      - '!.pre-commit-config.yaml'
       - '.github/workflows/rolling-coverage-build.yml'
       - 'codecov.yml'
       - '**/package.xml'

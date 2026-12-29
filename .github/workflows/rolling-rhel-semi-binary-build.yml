@@ -12,6 +12,7 @@ on:
       - '**.cpp'
       - '**.py'
       - '**.yaml'
+      - '!.pre-commit-config.yaml'
       - '.github/workflows/rolling-rhel-semi-binary-build.yml'
       - '**/package.xml'
       - '**/CMakeLists.txt'
