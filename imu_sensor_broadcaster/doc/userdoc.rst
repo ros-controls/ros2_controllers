@@ -9,6 +9,8 @@ The published message type is ``sensor_msgs/msg/Imu``.
 
 The controller is a wrapper around ``IMUSensor`` semantic component (see ``controller_interface`` package).
 
+The broadcaster is chainable: it exports the orientation, angular velocity and linear acceleration as state interfaces (``<controller_name>/<sensor_name>/orientation.x`` etc.), which are updated every cycle with the same transformed values as the published message.
+
 Parameters
 ^^^^^^^^^^^
 This controller uses the `generate_parameter_library <https://github.com/PickNikRobotics/generate_parameter_library>`_ to handle its parameters. The parameter `definition file located in the src folder <https://github.com/ros-controls/ros2_controllers/blob/{REPOS_FILE_BRANCH}/imu_sensor_broadcaster/src/imu_sensor_broadcaster_parameters.yaml>`_ contains descriptions for all the parameters used by the controller.

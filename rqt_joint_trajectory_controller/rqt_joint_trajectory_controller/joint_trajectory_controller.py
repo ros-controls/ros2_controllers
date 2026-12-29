@@ -153,6 +153,9 @@ class JointTrajectoryController(Plugin):
         self._robot_joint_limits = {}  # Lazily evaluated on first use
         self._running_jtc = []  # Running controllers of the last controller list update
         self._pending_jtc_name = None  # Restored controller to select once the list is known
+        self._cmd_pub = None  # Controller command publisher
+        self._state_sub = None  # Controller state subscriber
+        self._list_controllers = None
 
         # Timer for sending commands to active controller
         self._update_cmd_timer = QTimer(self)
@@ -169,13 +172,11 @@ class JointTrajectoryController(Plugin):
         self._update_cm_list_timer = QTimer(self)
         self._update_cm_list_timer.setInterval(int(1000.0 / self._ctrlrs_update_freq))
         self._update_cm_list_timer.timeout.connect(self._update_cm_list)
-        self._update_cm_list_timer.start()
 
         # Timer for running controller updates
         self._update_jtc_list_timer = QTimer(self)
         self._update_jtc_list_timer.setInterval(int(1000.0 / self._ctrlrs_update_freq))
         self._update_jtc_list_timer.timeout.connect(self._update_jtc_list)
-        self._update_jtc_list_timer.start()
 
         # subscriptions
         self._robot_description_sub = subscribe_to_robot_description(self._node)
@@ -186,10 +187,8 @@ class JointTrajectoryController(Plugin):
         w.jtc_combo.currentTextChanged.connect(self._on_jtc_change)
         w.cm_combo.currentTextChanged.connect(self._on_cm_change)
 
-        self._cmd_pub = None  # Controller command publisher
-        self._state_sub = None  # Controller state subscriber
-
-        self._list_controllers = None
+        self._update_cm_list_timer.start()
+        self._update_jtc_list_timer.start()
 
     def shutdown_plugin(self):
         self._update_cmd_timer.stop()
