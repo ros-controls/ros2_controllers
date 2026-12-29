@@ -244,12 +244,14 @@ std::tuple<std::vector<double>, std::vector<double>> SteeringKinematics::get_com
   // desired wheel speed and steering angle of the middle of traction and steering axis
   double Ws, phi, phi_IK = steer_pos_;
 
+  const bool single_traction =
+    config_type_ == TRICYCLE_CONFIG && get_tricycle_nr_traction_wheels() == 1;
+  const bool turn_on_spot =
+    single_traction && is_close_to_zero(v_bx) && !is_close_to_zero(omega_bz);
+
   // calculate steering angle
-  if (
-    config_type_ == TRICYCLE_CONFIG && get_tricycle_nr_traction_wheels() == 1 &&
-    is_close_to_zero(v_bx) && !is_close_to_zero(omega_bz))
+  if (turn_on_spot)
   {
-    // turning on the spot
     phi = omega_bz > 0 ? M_PI_2 : -M_PI_2;
   }
   else
@@ -260,23 +262,20 @@ std::tuple<std::vector<double>, std::vector<double>> SteeringKinematics::get_com
   {
     phi_IK = phi;
   }
-  else if (config_type_ == TRICYCLE_CONFIG && get_tricycle_nr_traction_wheels() == 1)
+  else if (single_traction)
   {
     // Steering lag after a turn must not amplify traction beyond the requested wheel speed.
     phi_IK = std::clamp(steer_pos_, -std::abs(phi), std::abs(phi));
   }
   // wheel speed
   Ws = v_bx / wheel_radius_;
-  if (config_type_ == TRICYCLE_CONFIG && get_tricycle_nr_traction_wheels() == 1)
+  if (turn_on_spot)
   {
-    if (is_close_to_zero(v_bx) && !is_close_to_zero(omega_bz))
-    {
-      Ws = abs(omega_bz) * wheel_base_ / wheel_radius_;
-    }
-    else
-    {
-      Ws /= std::cos(phi_IK);
-    }
+    Ws = abs(omega_bz) * wheel_base_ / wheel_radius_;
+  }
+  else if (single_traction)
+  {
+    Ws /= std::cos(phi_IK);
   }
 
   if (!open_loop && reduce_wheel_speed_until_steering_reached)
@@ -309,7 +308,7 @@ std::tuple<std::vector<double>, std::vector<double>> SteeringKinematics::get_com
     std::vector<double> traction_commands;
     std::vector<double> steering_commands;
 
-    if (get_tricycle_nr_traction_wheels() == 1)
+    if (single_traction)
     {
       traction_commands = {Ws};
     }
