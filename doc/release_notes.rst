@@ -38,6 +38,10 @@ joint_state_broadcaster
 * Make all parameters read-only (the never got re-evaluated after initialization anyways). (`#2064 <https://github.com/ros-controls/ros2_controllers/pull/2064>`_)
 * Added parameter ``publish_dynamic_joint_states`` to enable/disable publishing of dynamic joint states. (`#2064 <https://github.com/ros-controls/ros2_controllers/pull/2064>`_)
 
+range_sensor_broadcaster
+*************************
+* Configuration rejects an unknown radiation type, a negative field of view, negative variance, or a minimum range greater than the maximum range. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
+
 joint_trajectory_controller
 *****************************
 
