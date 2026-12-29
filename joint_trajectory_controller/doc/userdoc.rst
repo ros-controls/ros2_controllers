@@ -220,6 +220,7 @@ Action goals allow to specify not only the trajectory to execute, but also (opti
           allowed to move without restriction.
 
 When no tolerances are specified, the defaults given in the parameter interface are used (see :ref:`parameters`).
+Velocity path and goal tolerances (including ``constraints.stopped_velocity_tolerance``) are enforced whenever a ``velocity`` state interface is present, regardless of the configured command interfaces.
 If tolerances are violated during trajectory execution, the action goal is aborted, the client is notified, and the current position is held.
 
 The action server returns success to the client and continues with the last commanded point after the target is reached within the specified tolerances.

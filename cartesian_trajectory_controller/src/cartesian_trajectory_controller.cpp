@@ -216,7 +216,7 @@ controller_interface::return_type CartesianTrajectoryController::update(
 }
 
 void CartesianTrajectoryController::reference_callback(
-  std::shared_ptr<trajectory_msgs::msg::MultiDOFJointTrajectory> msg)
+  std::shared_ptr<const trajectory_msgs::msg::MultiDOFJointTrajectory> msg)
 {
   if (!subscriber_is_active_)
   {
