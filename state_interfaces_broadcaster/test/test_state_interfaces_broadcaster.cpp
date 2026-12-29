@@ -194,9 +194,9 @@ void StateInterfacesBroadcasterTest::activate_and_get_state_message(
 
   ASSERT_TRUE(activate_succeeds(state_broadcaster_));
 
-  control_msgs::msg::Float64Values::SharedPtr received_msg;
+  control_msgs::msg::Float64Values::ConstSharedPtr received_msg;
   rclcpp::Node test_node("test_node");
-  auto subs_callback = [&](const control_msgs::msg::Float64Values::SharedPtr cb_msg)
+  auto subs_callback = [&](const control_msgs::msg::Float64Values::ConstSharedPtr cb_msg)
   { received_msg = cb_msg; };
   auto subscription =
     test_node.create_subscription<control_msgs::msg::Float64Values>(topic, 10, subs_callback);
@@ -279,6 +279,28 @@ TEST_F(StateInterfacesBroadcasterTest, ConfigureOnValidInterfaceListTest)
   ASSERT_DOUBLE_EQ(state_broadcaster_->values_msg_.values[1], joint_values_[1]);
   ASSERT_DOUBLE_EQ(state_broadcaster_->values_msg_.values[2], joint_values_[2]);
   ASSERT_THAT(state_broadcaster_->names_msg_.keys, ElementsAreArray(interfaces));
+}
+
+TEST_F(StateInterfacesBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  const std::vector<std::string> interfaces = {
+    joint_names_[0] + "/" + interface_names_[0],
+    joint_names_[1] + "/" + interface_names_[1],
+    joint_names_[2] + "/" + interface_names_[2],
+  };
+  ASSERT_EQ(SetUpStateBroadcaster(interfaces), controller_interface::return_type::OK);
+
+  ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+  const auto cmd_if_names = state_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = state_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, ElementsAreArray(interfaces));
+
+  ASSERT_TRUE(cleanup_succeeds(state_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+  EXPECT_EQ(state_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(state_broadcaster_->state_interface_configuration().names, state_if_names);
+  EXPECT_THAT(state_broadcaster_->values_msg_.values, SizeIs(interfaces.size()));
+  EXPECT_THAT(state_broadcaster_->names_msg_.keys, ElementsAreArray(interfaces));
 }
 
 TEST_F(StateInterfacesBroadcasterTest, StatePublishTest)

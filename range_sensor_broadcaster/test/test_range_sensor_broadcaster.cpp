@@ -25,6 +25,11 @@
 #include "rclcpp/executor.hpp"
 #include "rclcpp/executors.hpp"
 
+// An undefined macro evaluates to 0 in #if, which would silently skip the variance and its checks
+#ifndef SENSOR_MSGS_VERSION_MAJOR
+#error "SENSOR_MSGS_VERSION_MAJOR is not defined, see CMakeLists.txt"
+#endif
+
 using testing::IsEmpty;
 using testing::SizeIs;
 
@@ -68,9 +73,10 @@ controller_interface::return_type RangeSensorBroadcasterTest::init_broadcaster(
 void RangeSensorBroadcasterTest::subscribe_and_get_message(sensor_msgs::msg::Range & range_msg)
 {
   // create a new subscriber
-  sensor_msgs::msg::Range::SharedPtr received_msg;
+  sensor_msgs::msg::Range::ConstSharedPtr received_msg;
   rclcpp::Node test_subscription_node("test_subscription_node");
-  auto subs_callback = [&](const sensor_msgs::msg::Range::SharedPtr msg) { received_msg = msg; };
+  auto subs_callback = [&](const sensor_msgs::msg::Range::ConstSharedPtr msg)
+  { received_msg = msg; };
   auto subscription = test_subscription_node.create_subscription<sensor_msgs::msg::Range>(
     "/test_range_sensor_broadcaster/range", 10, subs_callback);
   rclcpp::executors::SingleThreadedExecutor executor;
@@ -169,6 +175,21 @@ TEST_F(RangeSensorBroadcasterTest, Configure_RangeBroadcaster_Success)
   ASSERT_THAT(state_if_conf.names, SizeIs(1lu));
 }
 
+TEST_F(RangeSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  init_broadcaster("test_range_sensor_broadcaster");
+
+  ASSERT_TRUE(configure_succeeds(range_broadcaster_));
+  const auto cmd_if_names = range_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = range_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(1lu));
+
+  ASSERT_TRUE(cleanup_succeeds(range_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(range_broadcaster_));
+  EXPECT_EQ(range_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(range_broadcaster_->state_interface_configuration().names, state_if_names);
+}
+
 TEST_F(RangeSensorBroadcasterTest, ActivateDeactivate_RangeBroadcaster_Success)
 {
   init_broadcaster("test_range_sensor_broadcaster");
@@ -226,7 +247,7 @@ TEST_F(RangeSensorBroadcasterTest, Publish_RangeBroadcaster_Success)
   EXPECT_THAT(range_msg.min_range, ::testing::FloatEq(static_cast<float>(min_range_)));
   EXPECT_THAT(range_msg.max_range, ::testing::FloatEq(static_cast<float>(max_range_)));
 #if SENSOR_MSGS_VERSION_MAJOR >= 5
-  EXPECT_THAT(range_msg.variance, ::testing::FloatEq(variance_));
+  EXPECT_FLOAT_EQ(range_msg.variance, static_cast<float>(variance_));
 #endif
 }
 
