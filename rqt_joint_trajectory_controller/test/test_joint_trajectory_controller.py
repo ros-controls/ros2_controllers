@@ -20,8 +20,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from python_qt_binding.QtCore import QEvent, QObject
-from python_qt_binding.QtWidgets import QApplication
+from python_qt_binding import loadUi
+from python_qt_binding.QtCore import QEvent, QObject, Qt
+from python_qt_binding.QtWidgets import QApplication, QWidget
 
 from rqt_joint_trajectory_controller import double_editor as double_editor_module
 from rqt_joint_trajectory_controller import joint_trajectory_controller as jtc_module
@@ -182,6 +183,7 @@ def test_load_jtc_logs_joint_name_if_widget_creation_fails(monkeypatch):
         _widget=SimpleNamespace(joint_group=Mock()),
         _node=Mock(),
         _on_jtc_enabled=Mock(),
+        _update_tab_order=Mock(),
         _state_cb=Mock(),
         _on_joint_state_change=Mock(),
         jointStateChanged=Mock(),
@@ -281,3 +283,117 @@ def test_init_starts_polling_timers_after_setup_completes(init_context):
     plugin.shutdown_plugin()
     assert not plugin._update_cm_list_timer.isActive()
     assert not plugin._update_jtc_list_timer.isActive()
+
+
+def _tab_focus_chain(start):
+    chain = []
+    cur = start
+    while cur not in chain:
+        chain.append(cur)
+        cur = cur.nextInFocusChain()
+    return [
+        w
+        for w in chain
+        if (w.focusPolicy() & Qt.FocusPolicy.TabFocus) and w.objectName() != "qt_spinbox_lineedit"
+    ]
+
+
+def test_tab_order_follows_top_to_bottom_layout(qt_app, monkeypatch):
+    pkg_dir = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(
+        double_editor_module, "get_package_share_directory", lambda _: str(pkg_dir)
+    )
+
+    widget = QWidget()
+    loadUi(str(pkg_dir / "resource" / "joint_trajectory_controller.ui"), widget)
+    speed = double_editor_module.DoubleEditor(1.0, 100.0)
+    widget.speed_scaling_layout.addWidget(speed)
+
+    assert _tab_focus_chain(widget.cm_combo) == [
+        widget.cm_combo,
+        widget.jtc_combo,
+        widget.enable_button,
+        widget.joint_group_scroll,
+        speed.slider,
+        speed.spin_box,
+    ]
+
+    jtc1 = SimpleNamespace(
+        name="arm_controller",
+        required_state_interfaces=["joint1/position", "joint2/position"],
+    )
+    jtc2 = SimpleNamespace(
+        name="head_controller",
+        required_state_interfaces=["joint3/position"],
+    )
+    plugin = SimpleNamespace(
+        _widget=widget,
+        _speed_scaling_widget=speed,
+        _cm_ns="/controller_manager",
+        _joint_pos={},
+        _joint_names=[],
+        _running_jtc=[jtc1, jtc2],
+        _jtc_name="arm_controller",
+        _robot_joint_limits={
+            "joint1": {"min_position": -1.0, "max_position": 1.0},
+            "joint2": {"min_position": -1.0, "max_position": 1.0},
+            "joint3": {"min_position": -1.0, "max_position": 1.0},
+        },
+        _node=Mock(),
+        _on_jtc_enabled=Mock(),
+        _state_cb=Mock(),
+        _update_single_cmd_cb=Mock(),
+        _on_joint_state_change=Mock(),
+        _unregister_state_sub=Mock(),
+        _unregister_cmd_pub=Mock(),
+        jointStateChanged=Mock(),
+    )
+    plugin._joint_widgets = lambda: JointTrajectoryController._joint_widgets(plugin)
+    plugin._update_tab_order = lambda: JointTrajectoryController._update_tab_order(plugin)
+
+    JointTrajectoryController._unload_jtc(plugin)
+    JointTrajectoryController._load_jtc(plugin)
+    j1, j2 = JointTrajectoryController._joint_widgets(plugin)
+    assert _tab_focus_chain(widget.cm_combo) == [
+        widget.cm_combo,
+        widget.jtc_combo,
+        widget.enable_button,
+        widget.joint_group_scroll,
+        j1.slider,
+        j1.spin_box,
+        j2.slider,
+        j2.spin_box,
+        speed.slider,
+        speed.spin_box,
+    ]
+
+    JointTrajectoryController._unload_jtc(plugin)
+    qt_app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qt_app.processEvents()
+    plugin._jtc_name = "head_controller"
+    JointTrajectoryController._load_jtc(plugin)
+    (j3,) = JointTrajectoryController._joint_widgets(plugin)
+    assert _tab_focus_chain(widget.cm_combo) == [
+        widget.cm_combo,
+        widget.jtc_combo,
+        widget.enable_button,
+        widget.joint_group_scroll,
+        j3.slider,
+        j3.spin_box,
+        speed.slider,
+        speed.spin_box,
+    ]
+
+    JointTrajectoryController._unload_jtc(plugin)
+    qt_app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qt_app.processEvents()
+    assert _tab_focus_chain(widget.cm_combo) == [
+        widget.cm_combo,
+        widget.jtc_combo,
+        widget.enable_button,
+        widget.joint_group_scroll,
+        speed.slider,
+        speed.spin_box,
+    ]
+
+    widget.deleteLater()
