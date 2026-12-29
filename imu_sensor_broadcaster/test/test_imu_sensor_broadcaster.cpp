@@ -22,6 +22,7 @@
 
 #include <cmath>
 #include <memory>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -264,6 +265,197 @@ TEST_F(IMUSensorBroadcasterTest, SensorName_Publish_Success)
   }
 }
 
+<<<<<<< HEAD
+=======
+TEST_F(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset)
+{
+  SetUpIMUBroadcaster(
+    {// set the params 'sensor_name' and 'frame_id'
+     rclcpp::Parameter("sensor_name", sensor_name_), rclcpp::Parameter("frame_id", frame_id_),
+     // use Q = ENU->NED transform, same as in test_imu_transform.cpp
+     rclcpp::Parameter("rotation_offset.roll", M_PI),
+     rclcpp::Parameter("rotation_offset.pitch", 0.),
+     rclcpp::Parameter("rotation_offset.yaw", M_PI_2)});
+
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  const auto exported_state_interfaces = imu_broadcaster_->export_state_interfaces();
+  ASSERT_TRUE(activate_succeeds(imu_broadcaster_));
+
+  sensor_msgs::msg::Imu imu_msg;
+  subscribe_and_get_message(imu_msg);
+
+  EXPECT_EQ(imu_msg.header.frame_id, frame_id_);
+
+  // Transforming orientation means expressing the attitude of the new frame in the same world frame
+  // (i.e. you have data in imu frame and want to ask what is the world-referenced orientation of
+  // the base_link frame that is attached to this IMU). This is why the orientation change goes the
+  // other way than the transform.
+  tf2::Quaternion init(sensor_values_[0], sensor_values_[1], sensor_values_[2], sensor_values_[3]);
+  tf2::Quaternion tf_quat;
+  tf_quat.setRPY(M_PI, 0., M_PI_2);
+  tf2::Quaternion rot;
+  tf2::convert(imu_msg.orientation, rot);
+  EXPECT_NEAR(0, rot.angleShortestPath(init * tf_quat.inverse()), 1e-6);
+  EXPECT_NEAR(imu_msg.angular_velocity.x, sensor_values_[5], 1e-5);
+  EXPECT_NEAR(imu_msg.angular_velocity.y, sensor_values_[4], 1e-5);
+  EXPECT_NEAR(imu_msg.angular_velocity.z, -sensor_values_[6], 1e-5);
+  EXPECT_NEAR(imu_msg.linear_acceleration.x, sensor_values_[8], 1e-5);
+  EXPECT_NEAR(imu_msg.linear_acceleration.y, sensor_values_[7], 1e-5);
+  EXPECT_NEAR(imu_msg.linear_acceleration.z, -sensor_values_[9], 1e-5);
+
+  for (size_t i = 0; i < 9; ++i)
+  {
+    EXPECT_EQ(imu_msg.orientation_covariance[i], 0.0);
+    EXPECT_EQ(imu_msg.angular_velocity_covariance[i], 0.0);
+    EXPECT_EQ(imu_msg.linear_acceleration_covariance[i], 0.0);
+  }
+
+  // Check the exported state interfaces
+  ASSERT_EQ(exported_state_interfaces.size(), 10u);
+  const std::string controller_name = imu_broadcaster_->get_node()->get_name();
+  ASSERT_EQ(
+    exported_state_interfaces[0]->get_name(),
+    controller_name + "/" + sensor_name_ + "/orientation.x");
+  ASSERT_EQ(
+    exported_state_interfaces[1]->get_name(),
+    controller_name + "/" + sensor_name_ + "/orientation.y");
+  ASSERT_EQ(
+    exported_state_interfaces[2]->get_name(),
+    controller_name + "/" + sensor_name_ + "/orientation.z");
+  ASSERT_EQ(
+    exported_state_interfaces[3]->get_name(),
+    controller_name + "/" + sensor_name_ + "/orientation.w");
+  ASSERT_EQ(
+    exported_state_interfaces[4]->get_name(),
+    controller_name + "/" + sensor_name_ + "/angular_velocity.x");
+  ASSERT_EQ(
+    exported_state_interfaces[5]->get_name(),
+    controller_name + "/" + sensor_name_ + "/angular_velocity.y");
+  ASSERT_EQ(
+    exported_state_interfaces[6]->get_name(),
+    controller_name + "/" + sensor_name_ + "/angular_velocity.z");
+  ASSERT_EQ(
+    exported_state_interfaces[7]->get_name(),
+    controller_name + "/" + sensor_name_ + "/linear_acceleration.x");
+  ASSERT_EQ(
+    exported_state_interfaces[8]->get_name(),
+    controller_name + "/" + sensor_name_ + "/linear_acceleration.y");
+  ASSERT_EQ(
+    exported_state_interfaces[9]->get_name(),
+    controller_name + "/" + sensor_name_ + "/linear_acceleration.z");
+  ASSERT_EQ(exported_state_interfaces[0]->get_interface_name(), "orientation.x");
+  ASSERT_EQ(exported_state_interfaces[1]->get_interface_name(), "orientation.y");
+  ASSERT_EQ(exported_state_interfaces[2]->get_interface_name(), "orientation.z");
+  ASSERT_EQ(exported_state_interfaces[3]->get_interface_name(), "orientation.w");
+  ASSERT_EQ(exported_state_interfaces[4]->get_interface_name(), "angular_velocity.x");
+  ASSERT_EQ(exported_state_interfaces[5]->get_interface_name(), "angular_velocity.y");
+  ASSERT_EQ(exported_state_interfaces[6]->get_interface_name(), "angular_velocity.z");
+  ASSERT_EQ(exported_state_interfaces[7]->get_interface_name(), "linear_acceleration.x");
+  ASSERT_EQ(exported_state_interfaces[8]->get_interface_name(), "linear_acceleration.y");
+  ASSERT_EQ(exported_state_interfaces[9]->get_interface_name(), "linear_acceleration.z");
+
+  EXPECT_NEAR(imu_msg.orientation.x, exported_state_interfaces[0]->get_optional().value(), 1e-5);
+  EXPECT_NEAR(imu_msg.orientation.y, exported_state_interfaces[1]->get_optional().value(), 1e-5);
+  EXPECT_NEAR(imu_msg.orientation.z, exported_state_interfaces[2]->get_optional().value(), 1e-5);
+  EXPECT_NEAR(imu_msg.orientation.w, exported_state_interfaces[3]->get_optional().value(), 1e-5);
+  EXPECT_NEAR(
+    imu_msg.angular_velocity.x, exported_state_interfaces[4]->get_optional().value(), 1e-5);
+  EXPECT_NEAR(
+    imu_msg.angular_velocity.y, exported_state_interfaces[5]->get_optional().value(), 1e-5);
+  EXPECT_NEAR(
+    imu_msg.angular_velocity.z, exported_state_interfaces[6]->get_optional().value(), 1e-5);
+  EXPECT_NEAR(
+    imu_msg.linear_acceleration.x, exported_state_interfaces[7]->get_optional().value(), 1e-5);
+  EXPECT_NEAR(
+    imu_msg.linear_acceleration.y, exported_state_interfaces[8]->get_optional().value(), 1e-5);
+  EXPECT_NEAR(
+    imu_msg.linear_acceleration.z, exported_state_interfaces[9]->get_optional().value(), 1e-5);
+}
+
+TEST_F(IMUSensorBroadcasterTest, StaticCovariancesStayConstantWithRotationOffset)
+{
+  // different variances of x, y and z in the frame of the sensor
+  const std::vector<double> static_covariance = {0.01, 0., 0., 0., 0.04, 0., 0., 0., 0.09};
+  SetUpIMUBroadcaster(
+    {rclcpp::Parameter("sensor_name", sensor_name_), rclcpp::Parameter("frame_id", frame_id_),
+     rclcpp::Parameter("rotation_offset.yaw", M_PI_2),
+     rclcpp::Parameter("static_covariance_orientation", static_covariance),
+     rclcpp::Parameter("static_covariance_angular_velocity", static_covariance),
+     rclcpp::Parameter("static_covariance_linear_acceleration", static_covariance)});
+
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(imu_broadcaster_));
+
+  // a yaw of 90 degrees swaps the variances of x and y
+  const std::array<double, 9> rotated_covariance = {{0.04, 0., 0., 0., 0.01, 0., 0., 0., 0.09}};
+  for (int cycle = 1; cycle <= 3; ++cycle)
+  {
+    SCOPED_TRACE("update cycle " + std::to_string(cycle));
+    ASSERT_EQ(
+      imu_broadcaster_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+      controller_interface::return_type::OK);
+
+    const auto & message = imu_broadcaster_->state_message_;
+    EXPECT_EQ(message.header.frame_id, frame_id_);
+    for (size_t i = 0; i < 9; ++i)
+    {
+      // the orientation covariance refers to the fixed world frame and is not rotated
+      EXPECT_EQ(message.orientation_covariance[i], static_covariance[i]);
+      EXPECT_NEAR(message.angular_velocity_covariance[i], rotated_covariance[i], 1e-9);
+      EXPECT_NEAR(message.linear_acceleration_covariance[i], rotated_covariance[i], 1e-9);
+    }
+  }
+}
+
+TEST_F(IMUSensorBroadcasterTest, ExportedStateInterfacesTrackUpdates)
+{
+  SetUpIMUBroadcaster();
+  imu_broadcaster_->get_node()->set_parameter({"sensor_name", sensor_name_});
+  imu_broadcaster_->get_node()->set_parameter({"frame_id", frame_id_});
+
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  const auto exported_state_interfaces = imu_broadcaster_->export_state_interfaces();
+  ASSERT_THAT(exported_state_interfaces, SizeIs(10u));
+  ASSERT_TRUE(activate_succeeds(imu_broadcaster_));
+
+  const std::array<hardware_interface::StateInterface::SharedPtr, 10> input_interfaces = {
+    {imu_orientation_x_, imu_orientation_y_, imu_orientation_z_, imu_orientation_w_,
+     imu_angular_velocity_x_, imu_angular_velocity_y_, imu_angular_velocity_z_,
+     imu_linear_acceleration_x_, imu_linear_acceleration_y_, imu_linear_acceleration_z_}};
+
+  const auto expect_values =
+    [&](const sensor_msgs::msg::Imu & msg, const std::array<double, 10> & expected)
+  {
+    const std::array<double, 10> published = {
+      {msg.orientation.x, msg.orientation.y, msg.orientation.z, msg.orientation.w,
+       msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z,
+       msg.linear_acceleration.x, msg.linear_acceleration.y, msg.linear_acceleration.z}};
+    for (size_t i = 0; i < expected.size(); ++i)
+    {
+      EXPECT_DOUBLE_EQ(published[i], expected[i]);
+      const auto exported = exported_state_interfaces[i]->get_optional();
+      ASSERT_TRUE(exported.has_value());
+      EXPECT_DOUBLE_EQ(exported.value(), expected[i]);
+    }
+  };
+
+  sensor_msgs::msg::Imu first_msg;
+  subscribe_and_get_message(first_msg);
+  expect_values(first_msg, sensor_values_);
+
+  const std::array<double, 10> second_values = {
+    {-0.11, -0.22, -0.33, 0.88, 11.1, 12.2, 13.3, 14.4, 15.5, 16.6}};
+  for (size_t i = 0; i < second_values.size(); ++i)
+  {
+    std::ignore = input_interfaces[i]->set_value(second_values[i]);
+  }
+
+  sensor_msgs::msg::Imu second_msg;
+  subscribe_and_get_message(second_msg);
+  expect_values(second_msg, second_values);
+}
+
+>>>>>>> 12743a4 (Fix static covariances of imu_sensor_broadcaster with a rotation offset (#2887))
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleMock(&argc, argv);

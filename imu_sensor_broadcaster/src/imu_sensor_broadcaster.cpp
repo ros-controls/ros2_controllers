@@ -72,7 +72,11 @@ controller_interface::CallbackReturn IMUSensorBroadcaster::on_configure(
     realtime_publisher_->msg_.linear_acceleration_covariance[i] =
       params_.static_covariance_linear_acceleration[i];
   }
+<<<<<<< HEAD
   realtime_publisher_->unlock();
+=======
+  input_message_ = state_message_;
+>>>>>>> 12743a4 (Fix static covariances of imu_sensor_broadcaster with a rotation offset (#2887))
 
   RCLCPP_DEBUG(get_node()->get_logger(), "configure successful");
   return CallbackReturn::SUCCESS;
@@ -112,7 +116,21 @@ controller_interface::CallbackReturn IMUSensorBroadcaster::on_deactivate(
 controller_interface::return_type IMUSensorBroadcaster::update(
   const rclcpp::Time & time, const rclcpp::Duration & /*period*/)
 {
+<<<<<<< HEAD
   if (realtime_publisher_ && realtime_publisher_->trylock())
+=======
+  imu_sensor_->get_values_as_message(input_message_);
+  do_transform(state_message_, input_message_, r_);
+
+  // same order as in on_export_state_interfaces_list()
+  const std::array<double, 10> exported_values = {
+    {state_message_.orientation.x, state_message_.orientation.y, state_message_.orientation.z,
+     state_message_.orientation.w, state_message_.angular_velocity.x,
+     state_message_.angular_velocity.y, state_message_.angular_velocity.z,
+     state_message_.linear_acceleration.x, state_message_.linear_acceleration.y,
+     state_message_.linear_acceleration.z}};
+  for (size_t i = 0; i < ordered_exported_state_interfaces_.size(); ++i)
+>>>>>>> 12743a4 (Fix static covariances of imu_sensor_broadcaster with a rotation offset (#2887))
   {
     realtime_publisher_->msg_.header.stamp = time;
     imu_sensor_->get_values_as_message(realtime_publisher_->msg_);
