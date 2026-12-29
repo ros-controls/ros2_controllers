@@ -61,9 +61,9 @@ public:
    */
   struct Commands
   {
-    double position_cmd_;  // Commanded position
-    double velocity_cmd_;  // Commanded velocity
-    double effort_cmd_;    // Commanded effort
+    double position_cmd_{0.0};  // Commanded position
+    double velocity_cmd_{0.0};  // Commanded velocity
+    double effort_cmd_{0.0};    // Commanded effort
   };
   GripperActionController();
 
@@ -148,7 +148,7 @@ protected:
   void set_hold_position();
 
   realtime_tools::RealtimeThreadSafeBox<rclcpp::Time> last_movement_time_;  ///< Store stall time
-  double computed_command_;                                                 ///< Computed command
+  double computed_command_{0.0};                                            ///< Computed command
 
   /**
    * \brief Check for success and publish appropriate result and feedback.

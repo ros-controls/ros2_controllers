@@ -103,3 +103,10 @@ tricycle_steering_controller
 position_controllers, velocity_controllers, effort_controllers
 **************************************************************
 * ``JointGroupPositionController``, ``JointGroupVelocityController``, and ``JointGroupEffortController`` are removed. (`#1913 <https://github.com/ros-controls/ros2_controllers/pull/1913>`_, `#2016 <https://github.com/ros-controls/ros2_controllers/pull/2016>`_)
+
+parallel_gripper_controller
+***************************
+* Fixed ``on_deactivate()`` leaving active action goals, ``goal_handle_timer_``, and ``action_server_`` running after deactivation, and flushed ``runNonRealtime()`` during goal preemption so waiting action clients receive a terminal result instead of hanging.
+* Fixed ``set_hold_position()`` throwing ``std::bad_optional_access`` or dereferencing ``std::nullopt`` when the joint position state interface is unavailable or non-finite.
+* Removed redundant ``pre_alloc_result_`` reallocation on invalid goal rejection in ``goal_callback()`` to eliminate a data race with the real-time ``update()`` loop.
+* Initialized ``computed_command_`` (tracking commanded effort when an effort command interface is configured, otherwise ``0.0``) so action results report finite, deterministic ``state.effort`` values on goal success and stall.
