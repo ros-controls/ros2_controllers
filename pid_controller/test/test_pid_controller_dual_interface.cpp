@@ -131,8 +131,7 @@ TEST_F(PidControllerDualInterfaceTest, test_external_measured_states_empty_value
 
   auto publish_and_wait = [&](
                             const std::vector<double> & values,
-                            const std::vector<double> & values_dot,
-                            const auto & predicate)
+                            const std::vector<double> & values_dot, const auto & predicate)
   {
     ControllerCommandMsg msg;
     msg.dof_names = dof_names_;
@@ -157,11 +156,9 @@ TEST_F(PidControllerDualInterfaceTest, test_external_measured_states_empty_value
   };
 
   // 1. Empty values_dot must be padded with NaN and fall back to error-only PID without OOB read.
-  ASSERT_TRUE(
-    publish_and_wait(
-      {1.0, 2.0}, {},
-      [](const ControllerCommandMsg & state)
-      { return state.values == std::vector<double>({1.0, 2.0}); }));
+  ASSERT_TRUE(publish_and_wait(
+    {1.0, 2.0}, {}, [](const ControllerCommandMsg & state)
+    { return state.values == std::vector<double>({1.0, 2.0}); }));
 
   auto stored = controller_->measured_state_.get();
   ASSERT_EQ(stored.values_dot.size(), dof_names_.size());
@@ -190,11 +187,9 @@ TEST_F(PidControllerDualInterfaceTest, test_external_measured_states_empty_value
   EXPECT_DOUBLE_EQ(controller_->command_interfaces_[1].get_optional().value(), 204.0);
 
   // 2. Valid finite values_dot uses the (error, error_dot) PID branch.
-  ASSERT_TRUE(
-    publish_and_wait(
-      {1.0, 2.0}, {0.5, 1.0},
-      [](const ControllerCommandMsg & state)
-      { return state.values_dot == std::vector<double>({0.5, 1.0}); }));
+  ASSERT_TRUE(publish_and_wait(
+    {1.0, 2.0}, {0.5, 1.0}, [](const ControllerCommandMsg & state)
+    { return state.values_dot == std::vector<double>({0.5, 1.0}); }));
 
   ASSERT_EQ(
     controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
@@ -208,8 +203,7 @@ TEST_F(PidControllerDualInterfaceTest, test_external_measured_states_empty_value
   EXPECT_DOUBLE_EQ(controller_->command_interfaces_[1].get_optional().value(), 5.0);
 
   // 3. Non-empty wrong-length values_dot must still be rejected and preserve previous state.
-  for (const auto & bad_values_dot :
-       std::vector<std::vector<double>>{{9.0}, {9.0, 9.0, 9.0}})
+  for (const auto & bad_values_dot : std::vector<std::vector<double>>{{9.0}, {9.0, 9.0, 9.0}})
   {
     ControllerCommandMsg invalid_msg;
     invalid_msg.dof_names = dof_names_;
@@ -227,11 +221,9 @@ TEST_F(PidControllerDualInterfaceTest, test_external_measured_states_empty_value
   }
 
   // 4. Subsequent empty values_dot must overwrite prior finite derivatives with NaN.
-  ASSERT_TRUE(
-    publish_and_wait(
-      {3.0, 4.0}, {},
-      [](const ControllerCommandMsg & state)
-      { return state.values == std::vector<double>({3.0, 4.0}); }));
+  ASSERT_TRUE(publish_and_wait(
+    {3.0, 4.0}, {}, [](const ControllerCommandMsg & state)
+    { return state.values == std::vector<double>({3.0, 4.0}); }));
 
   stored = controller_->measured_state_.get();
   ASSERT_EQ(stored.values_dot.size(), dof_names_.size());
