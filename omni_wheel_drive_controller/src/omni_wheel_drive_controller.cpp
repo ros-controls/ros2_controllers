@@ -290,8 +290,9 @@ controller_interface::return_type OmniWheelDriveController::update_reference_fro
 
   const auto age_of_last_command = time - command_msg_.header.stamp;
   bool reference_set = true;
+  const bool cmd_vel_timeout_disabled = cmd_vel_timeout_ == rclcpp::Duration::from_seconds(0.0);
   // Brake if cmd_vel has timeout, override the stored command
-  if (age_of_last_command > cmd_vel_timeout_)
+  if (!cmd_vel_timeout_disabled && age_of_last_command > cmd_vel_timeout_)
   {
     reference_set &= ordered_exported_reference_interfaces_[0]->set_value(0.0);
     reference_set &= ordered_exported_reference_interfaces_[1]->set_value(0.0);
@@ -311,8 +312,7 @@ controller_interface::return_type OmniWheelDriveController::update_reference_fro
   else
   {
     RCLCPP_WARN_SKIPFIRST_THROTTLE(
-      logger, *get_node()->get_clock(),
-      static_cast<rcutils_duration_value_t>(cmd_vel_timeout_.seconds() * 1000),
+      logger, *get_node()->get_clock(), 1000,
       "Command message contains NaNs. Not updating reference interfaces.");
   }
   if (!reference_set)
