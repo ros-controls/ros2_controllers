@@ -22,6 +22,12 @@ find_package(backward_ros REQUIRED)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+<<<<<<< HEAD
+=======
+# only needed at build time, so it is not exported to downstream packages
+find_package(generate_parameter_library REQUIRED)
+add_compile_definitions(SENSOR_MSGS_VERSION_MAJOR=${sensor_msgs_VERSION_MAJOR})
+>>>>>>> 3918a26 (Publish configured range variance (#2685))
 
 
 generate_parameter_library(range_sensor_broadcaster_parameters
