@@ -54,9 +54,6 @@ TricycleController::TricycleController() : controller_interface::ControllerInter
 
 CallbackReturn TricycleController::on_init()
 {
-  RCLCPP_WARN(
-    get_node()->get_logger(),
-    "[Deprecated]: the `TricycleController` is replaced by 'TricycleSteeringController'");
   try
   {
     // Create the parameter listener and get the parameters
@@ -251,6 +248,11 @@ CallbackReturn TricycleController::on_configure(const rclcpp_lifecycle::State & 
 {
   auto logger = get_node()->get_logger();
 
+  RCLCPP_WARN(
+    logger,
+    "The tricycle_controller is deprecated and will be removed with the ROS 2 Makoa Mata-Mata "
+    "release. Please use the tricycle_steering_controller instead.");
+
   // update parameters if they have changed
   if (param_listener_->try_update_params(params_))
   {
@@ -316,23 +318,25 @@ CallbackReturn TricycleController::on_configure(const rclcpp_lifecycle::State & 
   // initialize command subscriber
   velocity_command_subscriber_ = get_node()->create_subscription<TwistStamped>(
     DEFAULT_COMMAND_TOPIC, rclcpp::SystemDefaultsQoS(),
-    [this](const std::shared_ptr<TwistStamped> msg) -> void
+    [this](const TwistStamped::ConstSharedPtr msg) -> void
     {
       if (!subscriber_is_active_)
       {
         RCLCPP_WARN(get_node()->get_logger(), "Can't accept new commands. subscriber is inactive");
         return;
       }
-      if ((msg->header.stamp.sec == 0) && (msg->header.stamp.nanosec == 0))
+      // update() modifies the stored command, so store a copy made outside the locked set()
+      auto command = std::make_shared<TwistStamped>(*msg);
+      if ((command->header.stamp.sec == 0) && (command->header.stamp.nanosec == 0))
       {
         RCLCPP_WARN_ONCE(
           get_node()->get_logger(),
           "Received TwistStamped with zero timestamp, setting it to current "
           "time, this message will only be shown once");
-        msg->header.stamp = get_node()->get_clock()->now();
+        command->header.stamp = get_node()->get_clock()->now();
       }
-      received_velocity_msg_ptr_.set([msg](std::shared_ptr<TwistStamped> & stored_value)
-                                     { stored_value = std::move(msg); });
+      received_velocity_msg_ptr_.set([&command](std::shared_ptr<TwistStamped> & stored_value)
+                                     { stored_value = std::move(command); });
     });
 
   // initialize odometry publisher and message
