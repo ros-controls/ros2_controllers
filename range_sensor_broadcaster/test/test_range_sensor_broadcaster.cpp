@@ -25,6 +25,11 @@
 #include "rclcpp/executor.hpp"
 #include "rclcpp/executors.hpp"
 
+// An undefined macro evaluates to 0 in #if, which would silently skip the variance and its checks
+#ifndef SENSOR_MSGS_VERSION_MAJOR
+#error "SENSOR_MSGS_VERSION_MAJOR is not defined, see CMakeLists.txt"
+#endif
+
 using testing::IsEmpty;
 using testing::SizeIs;
 
@@ -124,17 +129,27 @@ TEST_F(RangeSensorBroadcasterTest, Initialize_RangeBroadcaster_Success)
 
 TEST_F(RangeSensorBroadcasterTest, Configure_RangeBroadcaster_Error_1)
 {
-  const auto result = init_broadcaster(
-    "test_range_sensor_broadcaster", {{"sensor_name", ""}, {"frame_id", frame_id_}});
-  ASSERT_EQ(result, controller_interface::return_type::OK);
+  // First Test without frame_id ERROR Expected
+  ASSERT_EQ(
+    init_broadcaster("test_range_sensor_broadcaster"), controller_interface::return_type::OK);
+
+  std::vector<rclcpp::Parameter> parameters;
+  // explicitly give an empty sensor name to generate an error
+  parameters.emplace_back(rclcpp::Parameter("sensor_name", ""));
+  configure_broadcaster(parameters);
   ASSERT_FALSE(configure_succeeds(range_broadcaster_));
 }
 
 TEST_F(RangeSensorBroadcasterTest, Configure_RangeBroadcaster_Error_2)
 {
-  const auto result = init_broadcaster(
-    "test_range_sensor_broadcaster", {{"sensor_name", sensor_name_}, {"frame_id", ""}});
-  ASSERT_EQ(result, controller_interface::return_type::OK);
+  // Second Test without sensor_name ERROR Expected
+  ASSERT_EQ(
+    init_broadcaster("test_range_sensor_broadcaster"), controller_interface::return_type::OK);
+
+  std::vector<rclcpp::Parameter> parameters;
+  // explicitly give an empty frame_id to generate an error
+  parameters.emplace_back(rclcpp::Parameter("frame_id", ""));
+  configure_broadcaster(parameters);
   ASSERT_FALSE(configure_succeeds(range_broadcaster_));
 }
 
@@ -224,7 +239,7 @@ TEST_F(RangeSensorBroadcasterTest, Publish_RangeBroadcaster_Success)
   EXPECT_THAT(range_msg.min_range, ::testing::FloatEq(static_cast<float>(min_range_)));
   EXPECT_THAT(range_msg.max_range, ::testing::FloatEq(static_cast<float>(max_range_)));
 #if SENSOR_MSGS_VERSION_MAJOR >= 5
-  EXPECT_THAT(range_msg.variance, ::testing::FloatEq(variance_));
+  EXPECT_FLOAT_EQ(range_msg.variance, static_cast<float>(variance_));
 #endif
 }
 
