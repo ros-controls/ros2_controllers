@@ -1009,7 +1009,9 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
   joint_command_subscriber_ =
     get_node()->create_subscription<trajectory_msgs::msg::JointTrajectory>(
       "~/joint_trajectory", rclcpp::SystemDefaultsQoS(),
-      std::bind(&JointTrajectoryController::topic_callback, this, std::placeholders::_1));
+      // UniquePtr hands over a mutable message: non-const SharedPtr callbacks are deprecated
+      [this](trajectory_msgs::msg::JointTrajectory::UniquePtr msg)
+      { topic_callback(std::move(msg)); });
 
   state_publisher_ =
     std::make_unique<StatePublisher>(get_node(), "~/controller_state", rclcpp::SystemDefaultsQoS());

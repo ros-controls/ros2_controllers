@@ -807,7 +807,7 @@ TEST_F(TestTrajectoryActions, stopped_velocity_tolerance_enforced_with_position_
     auto capture = std::make_shared<VelocityErrorCapture>();
     auto state_sub = node_->create_subscription<control_msgs::msg::JointTrajectoryControllerState>(
       controller_name_ + "/controller_state", rclcpp::SystemDefaultsQoS(),
-      [capture](const control_msgs::msg::JointTrajectoryControllerState::SharedPtr msg)
+      [capture](const control_msgs::msg::JointTrajectoryControllerState::ConstSharedPtr msg)
       {
         std::lock_guard<std::mutex> lock(capture->mtx);
         capture->state_topic_vel_error = msg->error.velocities;
@@ -960,7 +960,7 @@ TEST_F(TestTrajectoryActions, velocity_path_tolerance_enforced_with_position_onl
   auto capture = std::make_shared<VelocityErrorCapture>();
   auto state_sub = node_->create_subscription<control_msgs::msg::JointTrajectoryControllerState>(
     controller_name_ + "/controller_state", rclcpp::SystemDefaultsQoS(),
-    [capture](const control_msgs::msg::JointTrajectoryControllerState::SharedPtr msg)
+    [capture](const control_msgs::msg::JointTrajectoryControllerState::ConstSharedPtr msg)
     {
       std::lock_guard<std::mutex> lock(capture->mtx);
       capture->state_topic_vel_error = msg->error.velocities;

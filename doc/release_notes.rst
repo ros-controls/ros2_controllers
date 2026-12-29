@@ -8,6 +8,7 @@ This list summarizes important changes between Kilted Kaiju (previous) and Lyric
 battery_state_broadcaster
 *************************
 * 🚀 The battery_state_broadcaster was added 🎉 (`#1888 <https://github.com/ros-controls/ros2_controllers/pull/1888>`_).
+* Fixed ``capacity`` and ``design_capacity`` in ``~/battery_state`` resetting to ``0.0`` after deactivating and reactivating the broadcaster.
 
 state_interfaces_broadcaster
 *********************************
@@ -20,6 +21,14 @@ cartesian_trajectory_controller
 force_torque_sensor_broadcaster
 *******************************
 * Added support for transforming Wrench messages to a given list of target frames. This is useful when applications need force/torque data in their preferred coordinate frames. (`#2021 <https://github.com/ros-controls/ros2_controllers/pull/2021/files>`__).
+
+gps_sensor_broadcaster
+**********************
+* Made parameter ``frame_id`` read-only so it cannot be changed after initialization. Set it when loading the controller. (`#2858 <https://github.com/ros-controls/ros2_controllers/pull/2858>`_).
+
+pose_broadcaster
+****************
+* Made parameter ``frame_id`` read-only so it cannot be changed after initialization. Set it when loading the controller. (`#2858 <https://github.com/ros-controls/ros2_controllers/pull/2858>`_).
 
 diff_drive_controller
 *****************************
@@ -42,6 +51,10 @@ joint_state_broadcaster
 * Added parameter ``publish_dynamic_joint_states`` to enable/disable publishing of dynamic joint states. (`#2064 <https://github.com/ros-controls/ros2_controllers/pull/2064>`_)
 * Removed interfaces with other data types than double for publishing to ``dynamic_joint_states``. (`#2115 <https://github.com/ros-controls/ros2_controllers/pull/2115>`_)
 * ``dynamic_joint_states`` is not published anymore, and the parameter ``publish_dynamic_joint_states`` was removed.(`#2187 <https://github.com/ros-controls/ros2_controllers/pull/2187>`_)
+
+range_sensor_broadcaster
+*************************
+* Configuration rejects an unknown radiation type, a negative field of view, negative variance, or a minimum range greater than the maximum range. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
 
 omni_wheel_drive_controller
 *****************************
@@ -71,6 +84,7 @@ pid_controller
 **************
 * Added parameter ``set_current_state_as_first_setpoint`` (default: true) to set the current state as the first setpoint when the controller is activated, helping to avoid large initial errors and sudden jumps in control output. (`#2205 <https://github.com/ros-controls/ros2_controllers/pull/2205>`_).
 * Added parameter ``reset_commands_at_deactivation`` (default: false) to reset the commands to 0.0 when the controller is deactivated. (`#2602 <https://github.com/ros-controls/ros2_controllers/pull/2602>`_).
+* Made parameter ``use_external_measured_states`` read-only so it cannot be changed after initialization (`#2890 <https://github.com/ros-controls/ros2_controllers/issues/2890>`_).
 
 steering_controllers_library
 *****************************
