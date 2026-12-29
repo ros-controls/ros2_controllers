@@ -25,6 +25,7 @@
 
 #include "admittance_controller/admittance_rule_impl.hpp"
 #include "geometry_msgs/msg/wrench.hpp"
+#include "lifecycle_msgs/msg/state.hpp"
 #include "trajectory_msgs/msg/joint_trajectory_point.hpp"
 
 namespace
@@ -128,8 +129,15 @@ controller_interface::InterfaceConfiguration AdmittanceController::command_inter
   const
 {
   std::vector<std::string> command_interfaces_config_names;
-  for (const auto & interface : admittance_->parameters_.command_interfaces)
+  // Request interfaces in type order, independent of the parameter order.
+  const auto & interfaces = admittance_->parameters_.command_interfaces;
+  for (const auto & interface : allowed_interface_types_)
   {
+    if (std::find(interfaces.begin(), interfaces.end(), interface) == interfaces.end())
+    {
+      continue;
+    }
+
     for (const auto & joint : command_joint_names_)
     {
       auto full_name = joint + "/" + interface;
@@ -146,9 +154,14 @@ controller_interface::InterfaceConfiguration AdmittanceController::state_interfa
   const
 {
   std::vector<std::string> state_interfaces_config_names;
-  for (size_t i = 0; i < admittance_->parameters_.state_interfaces.size(); ++i)
+  const auto & interfaces = admittance_->parameters_.state_interfaces;
+  for (const auto & interface : allowed_interface_types_)
   {
-    const auto & interface = admittance_->parameters_.state_interfaces[i];
+    if (std::find(interfaces.begin(), interfaces.end(), interface) == interfaces.end())
+    {
+      continue;
+    }
+
     for (const auto & joint : admittance_->parameters_.joints)
     {
       auto full_name = joint + "/" + interface;
@@ -330,8 +343,17 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
 
   // setup subscribers and publishers
   auto joint_command_callback =
-    [this](const std::shared_ptr<trajectory_msgs::msg::JointTrajectoryPoint> msg)
-  { input_joint_command_.set(*msg); };
+    [this](const std::shared_ptr<const trajectory_msgs::msg::JointTrajectoryPoint> msg)
+  {
+    if (get_lifecycle_id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+    {
+      RCLCPP_WARN_THROTTLE(
+        get_node()->get_logger(), *(get_node()->get_clock()), 1000,
+        "Can't accept new commands. Controller is not active.");
+      return;
+    }
+    input_joint_command_.set(*msg);
+  };
   input_joint_command_subscriber_ =
     get_node()->create_subscription<trajectory_msgs::msg::JointTrajectoryPoint>(
       "~/joint_references", rclcpp::SystemDefaultsQoS(), joint_command_callback);
@@ -341,6 +363,13 @@ controller_interface::CallbackReturn AdmittanceController::on_configure(
       "~/wrench_reference", rclcpp::SystemDefaultsQoS(),
       [&](const geometry_msgs::msg::WrenchStamped & msg)
       {
+        if (get_lifecycle_id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+        {
+          RCLCPP_WARN_THROTTLE(
+            get_node()->get_logger(), *(get_node()->get_clock()), 1000,
+            "Can't accept new commands. Controller is not active.");
+          return;
+        }
         if (
           msg.header.frame_id != admittance_->parameters_.ft_sensor.frame.id &&
           !msg.header.frame_id.empty())
@@ -405,6 +434,9 @@ controller_interface::CallbackReturn AdmittanceController::on_activate(
   }
   reset_controller_reference_msg(joint_command_msg_);
   reset_wrench_msg(wrench_command_msg_, get_node());
+
+  input_joint_command_.set(joint_command_msg_);
+  input_wrench_command_.set(wrench_command_msg_);
 
   // Use current joint_state as a default reference
   last_reference_ = joint_state_;
@@ -551,9 +583,10 @@ void AdmittanceController::read_state_from_hardware(
   bool nan_velocity = false;
   bool nan_acceleration = false;
 
-  size_t pos_ind = 0;
-  size_t vel_ind = pos_ind + has_velocity_state_interface_;
-  size_t acc_ind = vel_ind + has_acceleration_state_interface_;
+  // Blocks are ordered position, velocity, acceleration: count the enabled ones before each.
+  constexpr size_t pos_ind = 0;
+  const size_t vel_ind = has_position_state_interface_ ? 1 : 0;
+  const size_t acc_ind = vel_ind + (has_velocity_state_interface_ ? 1 : 0);
   for (size_t joint_ind = 0; joint_ind < num_joints_; ++joint_ind)
   {
     if (has_position_state_interface_)
@@ -620,10 +653,10 @@ void AdmittanceController::write_state_to_hardware(
   const trajectory_msgs::msg::JointTrajectoryPoint & state_commanded)
 {
   // if any interface has nan values, assume state_commanded is the last command state
-  size_t pos_ind = 0;
-  size_t vel_ind =
-    (has_position_command_interface_) ? pos_ind + has_velocity_command_interface_ : pos_ind;
-  size_t acc_ind = vel_ind + has_acceleration_command_interface_;
+  // Blocks are ordered position, velocity, acceleration: count the enabled ones before each.
+  constexpr size_t pos_ind = 0;
+  const size_t vel_ind = has_position_command_interface_ ? 1 : 0;
+  const size_t acc_ind = vel_ind + (has_velocity_command_interface_ ? 1 : 0);
 
   auto logger = get_node()->get_logger();
 

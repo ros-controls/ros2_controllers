@@ -88,9 +88,9 @@ void ForceTorqueSensorBroadcasterTest::subscribe_and_get_message(
   geometry_msgs::msg::WrenchStamped & wrench_msg, std::string & topic_name)
 {
   // create a new subscriber
-  geometry_msgs::msg::WrenchStamped::SharedPtr received_msg;
+  geometry_msgs::msg::WrenchStamped::ConstSharedPtr received_msg;
   rclcpp::Node test_subscription_node("test_subscription_node");
-  auto subs_callback = [&](const geometry_msgs::msg::WrenchStamped::SharedPtr msg)
+  auto subs_callback = [&](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg)
   { received_msg = msg; };
   auto subscription = test_subscription_node.create_subscription<geometry_msgs::msg::WrenchStamped>(
     topic_name, 10, subs_callback);
@@ -521,6 +521,26 @@ TEST_F(ForceTorqueSensorBroadcasterTest, SensorFilterChain_Configure_Success)
   ASSERT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
 
   std::cout << "Finished" << std::endl;
+}
+
+TEST_F(ForceTorqueSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpFTSBroadcaster("test_force_torque_sensor_broadcaster_with_chain");
+
+  ASSERT_TRUE(configure_succeeds(fts_broadcaster_));
+  const auto cmd_if_names = fts_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = fts_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(6lu));
+  ASSERT_EQ(fts_broadcaster_->filter_chain_->get_length(), 1lu);
+  ASSERT_THAT(fts_broadcaster_->export_state_interfaces(), SizeIs(6lu));
+
+  ASSERT_TRUE(cleanup_succeeds(fts_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(fts_broadcaster_));
+  EXPECT_EQ(fts_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(fts_broadcaster_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(fts_broadcaster_->filter_chain_->get_length(), 1lu);
+  EXPECT_THAT(fts_broadcaster_->export_state_interfaces(), SizeIs(6lu));
+  EXPECT_THAT(fts_broadcaster_->exported_wrench_axes_, SizeIs(6lu));
 }
 
 TEST_F(ForceTorqueSensorBroadcasterTest, SensorFilterChain_ActivateDeactivate_Success)
