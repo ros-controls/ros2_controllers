@@ -46,11 +46,6 @@ from .update_combo import update_combo
 # - Could users confuse the enable/disable button with controller start/stop
 #   (in a controller manager sense)?
 # - Better decoupling between model and view
-# - Tab order is wrong. For the record, this did not work:
-#   QWidget.setTabOrder(self._widget.controller_group,
-#                       self._widget.joint_group)
-#   QWidget.setTabOrder(self._widget.joint_group,
-#                       self._widget.speed_scaling_group)
 
 # NOTE:
 # Controller enable/disable icons are in the public domain, and available here:
@@ -410,6 +405,8 @@ class JointTrajectoryController(Plugin):
             # Stop at the first failure so widgets stay index-aligned with self._joint_names
             self._node.get_logger().error(f"Cannot create the widget for joint '{name}': {e}")
 
+        self._update_tab_order()
+
         # Enter monitor mode (sending commands disabled)
         self._on_jtc_enabled(False)
 
@@ -538,6 +535,15 @@ class JointTrajectoryController(Plugin):
         for row_id in range(layout.rowCount()):
             widgets.append(layout.itemAt(row_id, QFormLayout.ItemRole.FieldRole).widget())
         return widgets
+
+    def _update_tab_order(self):
+        w = self._widget
+        tab_order = [w.cm_combo, w.jtc_combo, w.enable_button, w.joint_group_scroll]
+        for joint_widget in self._joint_widgets():
+            tab_order.extend((joint_widget.slider, joint_widget.spin_box))
+        tab_order.extend((self._speed_scaling_widget.slider, self._speed_scaling_widget.spin_box))
+        for first, second in zip(tab_order, tab_order[1:]):
+            QWidget.setTabOrder(first, second)
 
 
 def _jtc_joint_names(jtc_info):
