@@ -176,20 +176,21 @@ controller_interface::CallbackReturn PidController::on_configure(
     auto measured_state_callback =
       [&](const std::shared_ptr<const ControllerMeasuredStateMsg> state_msg) -> void
     {
-      if (state_msg->dof_names.size() != reference_and_state_dof_names_.size())
+      const auto n = reference_and_state_dof_names_.size();
+      if (state_msg->dof_names.size() != n)
       {
         RCLCPP_ERROR(
           get_node()->get_logger(),
           "Size of input data names (%zu) is not matching the expected size (%zu).",
-          state_msg->dof_names.size(), reference_and_state_dof_names_.size());
+          state_msg->dof_names.size(), n);
         return;
       }
-      if (state_msg->values.size() != reference_and_state_dof_names_.size())
+      if (state_msg->values.size() != n)
       {
         RCLCPP_ERROR(
           get_node()->get_logger(),
           "Size of input data values (%zu) is not matching the expected size (%zu).",
-          state_msg->values.size(), reference_and_state_dof_names_.size());
+          state_msg->values.size(), n);
         return;
       }
 
@@ -204,17 +205,32 @@ controller_interface::CallbackReturn PidController::on_configure(
             "field.");
           return;
         }
-        if (state_msg->values_dot.size() != reference_and_state_dof_names_.size())
+        if (state_msg->values_dot.size() != n)
         {
           RCLCPP_ERROR(
             get_node()->get_logger(),
             "Size of input data values_dot (%zu) is not matching the expected size (%zu).",
-            state_msg->values_dot.size(), reference_and_state_dof_names_.size());
+            state_msg->values_dot.size(), n);
           return;
         }
       }
       // TODO(destogl): Sort the input values based on joint and interface names
-      measured_state_.set(*state_msg);
+      // Pad an empty values_dot with NaN so the RT update loop can always read one derivative per
+      // DoF and fall back to error-only PID calculation when derivatives are omitted.
+      measured_state_.set(
+        [&](ControllerMeasuredStateMsg & stored)
+        {
+          stored.dof_names = state_msg->dof_names;
+          stored.values = state_msg->values;
+          if (state_msg->values_dot.empty())
+          {
+            stored.values_dot.assign(n, std::numeric_limits<double>::quiet_NaN());
+          }
+          else
+          {
+            stored.values_dot = state_msg->values_dot;
+          }
+        });
     };
     measured_state_subscriber_ = get_node()->create_subscription<ControllerMeasuredStateMsg>(
       "~/measured_state", subscribers_qos, measured_state_callback);
@@ -539,7 +555,14 @@ controller_interface::return_type PidController::update_and_write_commands(
       measured_state_values_[i] = current_state_.values[i];
       if (measured_state_values_.size() == 2 * dof_)
       {
-        measured_state_values_[dof_ + i] = current_state_.values_dot[i];
+        if (i < current_state_.values_dot.size())
+        {
+          measured_state_values_[dof_ + i] = current_state_.values_dot[i];
+        }
+        else
+        {
+          measured_state_values_[dof_ + i] = std::numeric_limits<double>::quiet_NaN();
+        }
       }
     }
   }
