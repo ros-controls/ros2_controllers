@@ -88,7 +88,7 @@ def get_controller_managers(node, namespace="/", initial_guess=None):
     srv_list = node.get_service_names_and_types()
 
     # Get list of (potential) currently running controller managers
-    ns_list_curr = _sloppy_get_controller_managers(node, namespace, srv_list)
+    ns_list_curr = _sloppy_get_controller_managers(srv_list, namespace)
 
     # Update initial guess:
     # 1. Remove entries not found in current list
@@ -129,28 +129,21 @@ def is_controller_manager(node, namespace, srv_list=None):
     return True
 
 
-def _sloppy_get_controller_managers(node, namespace, srv_list=None):
+def _sloppy_get_controller_managers(srv_list, namespace):
     """
     Get list of I{potential} active controller manager namespaces.
 
     The method name is prepended with I{sloppy}, and the returned list contains
     I{potential} active controller managers because it does not perform a
     thorough check of the expected ROS API.
-    It rather tries to minimize the number of ROS master queries.
 
-    This method has the overhead of one ROS master query.
-
+    @param srv_list: Pre-fetched output of get_service_names_and_types()
+    @type srv_list: list
     @param namespace: Namespace where to look for controller managers.
     @type namespace: str
-    @param srv_list: Optional pre-fetched output of get_service_names_and_types()
-    @type srv_list: list or None
     @return: List of I{potential} active controller manager namespaces.
     @rtype: [str]
     """
-    # refresh the list of controller managers we can find
-    if srv_list is None:
-        srv_list = node.get_service_names_and_types()
-
     ns_list = []
     for srv_info in srv_list:
         match_str = "/" + _LIST_CONTROLLERS_STR
