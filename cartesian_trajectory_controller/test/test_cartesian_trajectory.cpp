@@ -235,8 +235,8 @@ TEST(TestCartesianTrajectory, synthesized_multi_waypoint_timing_respects_speed_l
 
   // x waypoints from the table in #2757; translation only
   const std::vector<std::vector<double>> cases = {
-    {0.0, 0.5, 1.0},  // even spacing: stays at the limit today
-    {0.0, 1.0, 0.9},  // long segment, then short reversal: ~0.123 m/s today
+    {0.0, 0.5, 1.0},       // even spacing: stays at the limit today
+    {0.0, 1.0, 0.9},       // long segment, then short reversal: ~0.123 m/s today
     {0.0, 1.0, 0.99},      // shorter reversal: ~0.128 m/s today
     {0.0, 1.0, 1.0, 0.99}  // repeated waypoint at the turning point
   };
