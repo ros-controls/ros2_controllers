@@ -643,6 +643,28 @@ TEST_F(CartesianTrajectoryControllerTest, rejects_invalid_pose)
   EXPECT_LT(joint_travel(), 1e-6);
 }
 
+// Regression test for #2758: a target outside the arm's reach must be rejected. Today the damped
+// IK always returns a finite step and the result is never checked, so the message is accepted
+// and the arm drives somewhere off the commanded line without reporting an error.
+TEST_F(CartesianTrajectoryControllerTest, rejects_unreachable_target)
+{
+  activate();
+  const Eigen::Isometry3d x0 = fk(HOME);
+  // the test arm reaches about 1 m from its shoulder; 1 m further out along x is out of reach
+  const auto tgt = offset_pose(x0, {1.0, 0.0, 0.0}, 0.0);
+  const auto msg = make_pose_msg(BASE, tgt.first, tgt.second, 5.0);
+
+  trajectory_msgs::msg::JointTrajectory joint_traj;
+  EXPECT_FALSE(controller_->build_joint_trajectory(*msg, joint_traj))
+    << "an unreachable target was accepted";
+
+  controller_->reference_callback(msg);
+  run(600);
+  const double tip_error = (fk(joint_values_).translation() - tgt.first).norm();
+  EXPECT_LT(joint_travel(), 1e-6) << "the arm moved anyway, ending " << tip_error
+                                  << " m away from the target";
+}
+
 // A single-pose chunk with no time_from_start executes over a speed-synthesized duration.
 TEST_F(CartesianTrajectoryControllerTest, synthesizes_timing_when_absent)
 {
