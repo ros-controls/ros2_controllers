@@ -351,10 +351,14 @@ TEST_F(JointStateBroadcasterTest, ReactivateTheControllerWithDifferentInterfaces
     UnorderedElementsAreArray(interface_names_));
   ASSERT_THAT(
     new_dynamic_joint_state_msg.interface_values[1].interface_names,
+<<<<<<< HEAD
     UnorderedElementsAreArray(interface_names_));
   ASSERT_THAT(
     new_dynamic_joint_state_msg.interface_values[2].interface_names,
     UnorderedElementsAreArray(interface_names_));
+=======
+    ElementsAreArray(interface_names_));
+>>>>>>> 84d1f10 ([JSB] Fix out-of-bounds access in reactivation test (#2938))
 }
 
 TEST_F(JointStateBroadcasterTest, ActivateTestWithoutJointsParameter)
