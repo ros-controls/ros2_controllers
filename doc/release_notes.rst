@@ -18,6 +18,14 @@ state_interfaces_broadcaster
 *********************************
 * 🚀 The state_interfaces_broadcaster was added 🎉 (`#2006 <https://github.com/ros-controls/ros2_controllers/pull/2006>`_).
 
+gps_sensor_broadcaster
+**********************
+* Made parameter ``frame_id`` read-only so it cannot be changed after initialization. Set it when loading the controller. (`#2858 <https://github.com/ros-controls/ros2_controllers/pull/2858>`_).
+
+pose_broadcaster
+****************
+* Made parameter ``frame_id`` read-only so it cannot be changed after initialization. Set it when loading the controller. (`#2858 <https://github.com/ros-controls/ros2_controllers/pull/2858>`_).
+
 diff_drive_controller
 *****************************
 * The twist message on ``~/cmd_vel`` is now required to be of stamped type (`#812 <https://github.com/ros-controls/ros2_controllers/pull/812>`_).
