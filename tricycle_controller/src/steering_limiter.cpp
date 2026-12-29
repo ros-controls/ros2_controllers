@@ -58,6 +58,21 @@ SteeringLimiter::SteeringLimiter(
   {
     throw std::invalid_argument("Acceleration cannot be negative." + error);
   }
+
+  if (min_position_ > max_position_)
+  {
+    throw std::invalid_argument("Min position cannot be greater than max position.");
+  }
+
+  if (min_velocity_ > max_velocity_)
+  {
+    throw std::invalid_argument("Min velocity cannot be greater than max velocity.");
+  }
+
+  if (min_acceleration_ > max_acceleration_)
+  {
+    throw std::invalid_argument("Min acceleration cannot be greater than max acceleration.");
+  }
 }
 
 double SteeringLimiter::limit(double & p, double p0, double p1, double dt)
