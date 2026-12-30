@@ -93,6 +93,9 @@ public:
   controller_interface::CallbackReturn on_deactivate(
     const rclcpp_lifecycle::State & previous_state) override;
 
+  controller_interface::CallbackReturn on_cleanup(
+    const rclcpp_lifecycle::State & previous_state) override;
+
 protected:
   using GripperCommandAction = control_msgs::action::ParallelGripperCommand;
   using ActionServer = rclcpp_action::Server<GripperCommandAction>;

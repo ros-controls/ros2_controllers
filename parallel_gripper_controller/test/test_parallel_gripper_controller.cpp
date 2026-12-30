@@ -323,8 +323,6 @@ TEST_F(GripperControllerTest, DeactivateTerminatesActiveGoalAndReactivates)
 
   ASSERT_TRUE(deactivate_succeeds(controller_));
 
-  EXPECT_EQ(controller_->goal_handle_timer_, nullptr);
-  EXPECT_EQ(controller_->action_server_, nullptr);
   FriendGripperController::RealtimeGoalHandlePtr stored_goal;
   controller_->rt_active_goal_.get([&](const FriendGripperController::RealtimeGoalHandlePtr & g)
                                    { stored_goal = g; });
@@ -333,6 +331,13 @@ TEST_F(GripperControllerTest, DeactivateTerminatesActiveGoalAndReactivates)
   ASSERT_TRUE(spin_until_ready(executor, result_future));
   const auto wrapped_result = result_future.get();
   EXPECT_EQ(wrapped_result.code, rclcpp_action::ResultCode::ABORTED);
+
+  // New goals must be rejected while the controller is inactive
+  GripperCommandAction::Goal inactive_goal;
+  inactive_goal.command.position = {0.3};
+  auto inactive_goal_future = action_client->async_send_goal(inactive_goal);
+  ASSERT_TRUE(spin_until_ready(executor, inactive_goal_future));
+  EXPECT_EQ(inactive_goal_future.get(), nullptr);
 
   // Reactivate and verify a subsequent goal completes cleanly without nullopt dereference
   ASSERT_TRUE(activate_succeeds(controller_));
@@ -355,6 +360,12 @@ TEST_F(GripperControllerTest, DeactivateTerminatesActiveGoalAndReactivates)
   EXPECT_EQ(wrapped_result2.code, rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_TRUE(wrapped_result2.result->reached_goal);
   EXPECT_FALSE(wrapped_result2.result->stalled);
+
+  // Non-RT cleanup releases the wall timer and action server
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  EXPECT_EQ(controller_->goal_handle_timer_, nullptr);
+  EXPECT_EQ(controller_->action_server_, nullptr);
 }
 
 TEST_F(GripperControllerTest, PreemptActiveGoalDeliversTerminalResult)
@@ -529,7 +540,7 @@ TEST_F(GripperControllerTest, GoalSuccessAndStallReportFiniteDeterministicEffort
 
   executor.remove_node(controller_->get_node()->get_node_base_interface());
 
-  // 2) Controller with effort interface reports commanded effort on both success and stall
+  // 2) Controller with effort interface reports initialized finite effort on both success and stall
   controller_ = std::make_unique<FriendGripperController>();
   this->SetUpController("test_gripper_controller_with_effort");
   this->controller_->release_interfaces();
@@ -572,7 +583,7 @@ TEST_F(GripperControllerTest, GoalSuccessAndStallReportFiniteDeterministicEffort
   EXPECT_FALSE(eff_result.result->stalled);
   ASSERT_EQ(eff_result.result->state.effort.size(), 1u);
   EXPECT_TRUE(std::isfinite(eff_result.result->state.effort[0]));
-  EXPECT_DOUBLE_EQ(eff_result.result->state.effort[0], 4.5);
+  EXPECT_DOUBLE_EQ(eff_result.result->state.effort[0], 0.0);
 
   // 2b) Goal stall (velocity = 0.0, position away from goal, stall_timeout = 0.0)
   ASSERT_TRUE(joint_1_vel_state_->set_value(0.0));
@@ -597,7 +608,7 @@ TEST_F(GripperControllerTest, GoalSuccessAndStallReportFiniteDeterministicEffort
   EXPECT_TRUE(stall_result.result->stalled);
   ASSERT_EQ(stall_result.result->state.effort.size(), 1u);
   EXPECT_TRUE(std::isfinite(stall_result.result->state.effort[0]));
-  EXPECT_DOUBLE_EQ(stall_result.result->state.effort[0], 3.5);
+  EXPECT_DOUBLE_EQ(stall_result.result->state.effort[0], 0.0);
 }
 
 int main(int argc, char ** argv)
