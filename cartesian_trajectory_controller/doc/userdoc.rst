@@ -69,6 +69,7 @@ with a floor of ``resample_dt`` so that coincident poses still advance in time.
 This is exact for a single target reached from rest.
 When the poses turn back on themselves, the Cartesian path is split at each turning point so that
 it comes to rest there, which keeps a reversal from pushing the speed over the limits.
+The joint trajectory is split at the same points, so the joints stop there too.
 The limits can still be exceeded when the arm is already moving, on sharp turns that do not
 reverse, for rotation, or between segments with very different durations, see
 :ref:`cartesian_trajectory_controller_limitations`.
