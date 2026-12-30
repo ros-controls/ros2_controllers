@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <limits>
 #include <memory>
 #include <queue>
 #include <string>
@@ -138,6 +139,8 @@ protected:
   // speed limiters
   std::unique_ptr<SpeedLimiter> limiter_linear_;
   std::unique_ptr<SpeedLimiter> limiter_angular_;
+  double left_wheel_max_velocity_ = std::numeric_limits<double>::infinity();
+  double right_wheel_max_velocity_ = std::numeric_limits<double>::infinity();
 
   std::shared_ptr<realtime_tools::RealtimePublisher<TwistStamped>>
     realtime_limited_velocity_publisher_ = nullptr;
