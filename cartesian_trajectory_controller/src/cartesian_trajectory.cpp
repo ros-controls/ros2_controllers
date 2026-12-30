@@ -82,6 +82,10 @@ CartesianTrajectory::CartesianTrajectory(
       run_bounds.push_back(i);
     }
   }
+  for (size_t r = 1; r < run_bounds.size(); ++r)
+  {
+    stop_times_.push_back(times_[run_bounds[r]]);
+  }
   run_bounds.push_back(positions_.size() - 1);
 
   for (size_t r = 0; r + 1 < run_bounds.size(); ++r)

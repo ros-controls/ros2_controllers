@@ -51,6 +51,9 @@ public:
 
   double duration() const;
 
+  /// Times of the interior waypoints where the path comes to rest, in increasing order.
+  const std::vector<double> & stop_times() const { return stop_times_; }
+
 private:
   /// Cubic-Hermite translation and rotation angle within the segment starting at index.
   void interpolate_segment(
@@ -64,6 +67,7 @@ private:
   /// Rotation swept from waypoint 0, and its solved knot velocities.
   std::vector<double> angles_;
   std::vector<double> angle_velocities_;
+  std::vector<double> stop_times_;
 };
 
 }  // namespace cartesian_trajectory_controller

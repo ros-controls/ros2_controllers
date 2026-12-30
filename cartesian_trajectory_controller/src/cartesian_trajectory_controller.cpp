@@ -293,11 +293,40 @@ bool CartesianTrajectoryController::build_joint_trajectory(
     return false;
   }
 
-  // joint velocities for continuous acceleration
-  if (!joint_trajectory_controller::fill_cubic_spline_velocities(joint_traj, start_velocity))
+  // joint velocities for continuous acceleration, split where the Cartesian path stops so the
+  // joints come to rest there too (#2757)
+  std::vector<size_t> run_bounds = {0};
+  for (const double stop : path.stop_times())
   {
-    RCLCPP_ERROR(get_node()->get_logger(), "Failed to solve joint velocities for the trajectory.");
-    return false;
+    for (size_t i = run_bounds.back() + 1; i + 1 < joint_traj.points.size(); ++i)
+    {
+      const double t = rclcpp::Duration(joint_traj.points[i].time_from_start).seconds();
+      if (std::abs(t - stop) < 1e-6)
+      {
+        run_bounds.push_back(i);
+        break;
+      }
+    }
+  }
+  run_bounds.push_back(joint_traj.points.size() - 1);
+  for (size_t r = 0; r + 1 < run_bounds.size(); ++r)
+  {
+    const size_t first = run_bounds[r];
+    const size_t last = run_bounds[r + 1];
+    trajectory_msgs::msg::JointTrajectory run;
+    run.points.assign(joint_traj.points.begin() + first, joint_traj.points.begin() + last + 1);
+    // only the first run continues the current motion; later runs start from a stop
+    const std::vector<double> run_start = r == 0 ? start_velocity : std::vector<double>(dof_, 0.0);
+    if (!joint_trajectory_controller::fill_cubic_spline_velocities(run, run_start))
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "Failed to solve joint velocities for the trajectory.");
+      return false;
+    }
+    for (size_t i = first; i <= last; ++i)
+    {
+      joint_traj.points[i].velocities = run.points[i - first].velocities;
+    }
   }
   return true;
 }
@@ -375,10 +404,24 @@ bool CartesianTrajectoryController::solve_ik_along_path(
   const double dt = ctc_params_.resample_dt;
   // rounding keeps the last segment between 0.5 and 1.5 dt; the last sample is pinned to the end
   const auto steps = static_cast<size_t>(std::max(1L, std::lround(path.duration() / dt)));
+  std::vector<double> sample_times;
+  sample_times.reserve(steps + path.stop_times().size());
+  for (size_t k = 1; k <= steps; ++k)
+  {
+    sample_times.push_back((k == steps) ? path.duration() : static_cast<double>(k) * dt);
+  }
+  // sample exactly where the path stops, so the joint spline can stop there too
+  sample_times.insert(sample_times.end(), path.stop_times().begin(), path.stop_times().end());
+  std::sort(sample_times.begin(), sample_times.end());
+  sample_times.erase(
+    std::unique(
+      sample_times.begin(), sample_times.end(),
+      [](double a, double b) { return std::abs(a - b) < 1e-6; }),
+    sample_times.end());
 
   // JTC sorts the points back into the order of the joints parameter
   joint_traj.joint_names = chain_joints_;
-  joint_traj.points.reserve(steps + 1);
+  joint_traj.points.reserve(sample_times.size() + 1);
   // the commanded state at t=0, as JTC's prepend_commanded_state does
   trajectory_msgs::msg::JointTrajectoryPoint anchor;
   anchor.positions.assign(q.data(), q.data() + dof_);
@@ -388,9 +431,8 @@ bool CartesianTrajectoryController::solve_ik_along_path(
   Eigen::Vector3d target_position;
   Eigen::Quaterniond target_orientation;
   Eigen::VectorXd delta_q = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(dof_));
-  for (size_t k = 1; k <= steps; ++k)
+  for (const double t : sample_times)
   {
-    const double t = (k == steps) ? path.duration() : static_cast<double>(k) * dt;
     if (!path.sample(t, target_position, target_orientation))
     {
       return false;
