@@ -144,11 +144,12 @@ protected:
 
   /**
    * Updates internal estimate of wrench in world frame `wrench_world_` given the new measurement
-   * `measured_wrench`, the sensor to base frame rotation `sensor_world_rot`, and the center of
-   * gravity frame to base frame rotation `cog_world_rot`. The `wrench_world_` estimate includes
-   * gravity compensation \param[in] measured_wrench  most recent measured wrench from force torque
-   * sensor \param[in] sensor_world_rot rotation matrix from world frame to sensor frame \param[in]
-   * cog_world_rot rotation matrix from world frame to center of gravity frame
+   * `measured_wrench`, the sensor to world frame rotation `sensor_world_rot`, and the center of
+   * gravity frame to world frame rotation `cog_world_rot`. The `wrench_world_` estimate includes
+   * gravity compensation.
+   * \param[in] measured_wrench most recent measured wrench from force torque sensor
+   * \param[in] sensor_world_rot rotation matrix from sensor frame to world frame
+   * \param[in] cog_world_rot rotation matrix from center of gravity frame to world frame
    */
   void process_wrench_measurements(
     const geometry_msgs::msg::Wrench & measured_wrench,

@@ -110,7 +110,7 @@ tricycle_steering_controller
 
 admittance_controller
 *********************
-* Fixed gravity compensation when ``fixed_world_frame`` is tilted relative to ``kinematics.base`` by transposing the base-to-world rotation returned by ``calculate_link_transform()`` so measured wrenches and CoG offsets are transformed into ``fixed_world_frame`` (`#2891 <https://github.com/ros-controls/ros2_controllers/issues/2891>`_).
+* Fixed gravity compensation when ``fixed_world_frame`` is tilted relative to ``kinematics.base``. Measured wrenches and CoG offsets are now correctly transformed into ``fixed_world_frame`` (`#2891 <https://github.com/ros-controls/ros2_controllers/issues/2891>`_).
 
 position_controllers, velocity_controllers, effort_controllers
 **************************************************************
