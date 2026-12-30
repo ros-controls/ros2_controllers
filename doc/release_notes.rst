@@ -37,6 +37,7 @@ diff_drive_controller
 * Set odometry service added to be used at runtime. (`#2096 <https://github.com/ros-controls/ros2_controllers/pull/2096>`_).
 * Removed deprecated parameter ``publish_rate`` and associated rate-limiting logic. (`#2259 <https://github.com/ros-controls/ros2_controllers/pull/2259>`_).
 * On deactivation, setting the wheel commands to ``0.0`` is retried until the command interfaces are free. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
+* Commands on ``~/cmd_vel`` with NaN or infinite velocities are now ignored, so they no longer prevent ``cmd_vel_timeout`` from stopping the robot.
 
 mecanum_drive_controller
 *****************************

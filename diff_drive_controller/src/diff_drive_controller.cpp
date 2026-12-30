@@ -439,6 +439,14 @@ controller_interface::CallbackReturn DiffDriveController::on_configure(
         RCLCPP_WARN(get_node()->get_logger(), "Can't accept new commands. subscriber is inactive");
         return;
       }
+      // a stored non-finite command would refresh the timestamp and keep the timeout from braking
+      if (!std::isfinite(msg->twist.linear.x) || !std::isfinite(msg->twist.angular.z))
+      {
+        RCLCPP_WARN_THROTTLE(
+          get_node()->get_logger(), *get_node()->get_clock(), 1000,
+          "Ignoring the received message because it contains non-finite velocities.");
+        return;
+      }
       // copy only accepted commands, with the effective timestamp
       rclcpp::Time stamp = msg->header.stamp;
       if ((msg->header.stamp.sec == 0) && (msg->header.stamp.nanosec == 0))
