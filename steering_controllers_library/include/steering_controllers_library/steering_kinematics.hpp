@@ -19,6 +19,7 @@
 #define STEERING_CONTROLLERS_LIBRARY__STEERING_KINEMATICS_HPP_
 
 #include <cmath>
+#include <optional>
 #include <tuple>
 #include <vector>
 
@@ -244,6 +245,12 @@ public:
    */
   size_t get_tricycle_nr_traction_wheels() const { return tricycle_nr_traction_wheels_; }
 
+  /// Require steering alignment before driving a single-traction tricycle in place (radians).
+  void set_spin_steering_tolerance(double tolerance) { spin_steering_tolerance_ = tolerance; }
+
+  /// Require a new steering sample before releasing traction for a spin.
+  void invalidate_spin_steering_feedback() { spin_steering_feedback_valid_ = false; }
+
 private:
   /**
    * \brief Uses precomputed linear and angular velocities to compute odometry
@@ -319,7 +326,9 @@ private:
 
   /// Configuration type used for the forward kinematics
   int config_type_ = -1;
+  bool spin_steering_feedback_valid_ = false;
   size_t tricycle_nr_traction_wheels_ = 1;
+  std::optional<double> spin_steering_tolerance_;
 
   /// Previous wheel position/state [rad]:
   double traction_wheel_old_pos_;

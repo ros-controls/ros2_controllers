@@ -25,6 +25,21 @@ class TricycleSteeringControllerSingleTractionTest
 : public TricycleSteeringControllerSingleTractionFixture<
     TestableTricycleSteeringControllerSingleTraction>
 {
+protected:
+  void update(double linear, double angular, double steering_feedback)
+  {
+    const auto period = rclcpp::Duration::from_seconds(0.01);
+    time_ = time_ + period;
+    ASSERT_TRUE(state_itfs_[STATE_SINGLE_TRACTION_STEER_AXIS]->set_value(steering_feedback));
+    ControllerReferenceMsg msg;
+    msg.header.stamp = time_;
+    msg.twist.linear.x = linear;
+    msg.twist.angular.z = angular;
+    controller_->input_ref_.set(msg);
+    ASSERT_EQ(controller_->update(time_, period), controller_interface::return_type::OK);
+  }
+
+  rclcpp::Time time_{0, 0, RCL_ROS_TIME};
 };
 
 TEST_F(TricycleSteeringControllerSingleTractionTest, all_parameters_set_configure_success)
@@ -181,6 +196,112 @@ TEST_F(TricycleSteeringControllerSingleTractionTest, test_update_logic)
   }
 }
 
+TEST_F(TricycleSteeringControllerSingleTractionTest, spin_waits_for_steering)
+{
+  SetUpController();
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const auto & traction = command_itfs_[CMD_TRACTION_SINGLE_WHEEL];
+  const auto & steering = command_itfs_[CMD_SINGLE_TRACTION_STEER_WHEEL];
+  for (const double yaw : {-1., 1.})
+  {
+    const double target = std::atan2(yaw, 0.);
+    for (const double linear : {-2e-6, 2e-6})
+    {
+      update(linear, yaw, 0.);
+      EXPECT_DOUBLE_EQ(traction->get_optional().value(), linear / traction_wheels_radius_);
+      // Enter the existing near-zero range from either side, then request zero translation.
+      update(linear / 4., yaw, 0.);
+      EXPECT_DOUBLE_EQ(traction->get_optional().value(), 0.);
+      EXPECT_DOUBLE_EQ(steering->get_optional().value(), target);
+      update(0., yaw, 0.);
+      EXPECT_DOUBLE_EQ(traction->get_optional().value(), 0.);
+      EXPECT_DOUBLE_EQ(steering->get_optional().value(), target);
+    }
+
+    update(0., yaw, -target);
+    EXPECT_DOUBLE_EQ(traction->get_optional().value(), 0.);
+    update(0., 0., -target);
+    EXPECT_DOUBLE_EQ(traction->get_optional().value(), 0.);
+    update(0., yaw, target);
+    EXPECT_DOUBLE_EQ(traction->get_optional().value(), wheelbase_ / traction_wheels_radius_);
+    update(0., 0., target);
+    EXPECT_DOUBLE_EQ(traction->get_optional().value(), 0.);
+  }
+
+  update(0.5, 0.2, 0.3);
+  EXPECT_NEAR(
+    traction->get_optional().value(), 0.5 / (traction_wheels_radius_ * std::cos(0.3)),
+    COMMON_THRESHOLD);
+}
+
+TEST_F(TricycleSteeringControllerSingleTractionTest, spin_requires_current_feedback)
+{
+  SetUpController();
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const auto & traction = command_itfs_[CMD_TRACTION_SINGLE_WHEEL];
+  const double target = std::atan2(1., 0.);
+  update(0., 1., target);
+  EXPECT_DOUBLE_EQ(traction->get_optional().value(), wheelbase_ / traction_wheels_radius_);
+  update(0., 1., std::numeric_limits<double>::quiet_NaN());
+  EXPECT_DOUBLE_EQ(traction->get_optional().value(), 0.);
+  EXPECT_DOUBLE_EQ(command_itfs_[CMD_SINGLE_TRACTION_STEER_WHEEL]->get_optional().value(), target);
+  update(0., 1., target);
+  EXPECT_DOUBLE_EQ(traction->get_optional().value(), wheelbase_ / traction_wheels_radius_);
+
+  // A pose reset skips the odometry update that normally reads steering feedback.
+  auto response = std::make_shared<control_msgs::srv::SetOdometry::Response>();
+  controller_->set_odometry(
+    nullptr, std::make_shared<control_msgs::srv::SetOdometry::Request>(), response);
+  ASSERT_TRUE(response->success);
+  update(0., 1., 0.);
+  EXPECT_DOUBLE_EQ(traction->get_optional().value(), 0.);
+}
+
+TEST_F(TricycleSteeringControllerSingleTractionTest, spin_steering_tolerance)
+{
+  const double tolerance = 0.05;
+  SetUpController(
+    "test_tricycle_steering_controller_single_traction",
+    {rclcpp::Parameter("spin_steering_tolerance", tolerance),
+     rclcpp::Parameter("reduce_wheel_speed_until_steering_reached", true)});
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const auto & traction = command_itfs_[CMD_TRACTION_SINGLE_WHEEL];
+  for (const double yaw : {-1., 1.})
+  {
+    const double target = std::atan2(yaw, 0.);
+    for (const double side : {-1., 1.})
+    {
+      const double boundary = target + side * tolerance;
+      update(0., yaw, std::nextafter(boundary, target + side));
+      EXPECT_DOUBLE_EQ(traction->get_optional().value(), 0.);
+      update(0., yaw, boundary);
+      EXPECT_DOUBLE_EQ(traction->get_optional().value(), wheelbase_ / traction_wheels_radius_);
+    }
+  }
+}
+
+TEST_F(TricycleSteeringControllerSingleTractionTest, open_loop_spin)
+{
+  SetUpController(
+    "test_tricycle_steering_controller_single_traction", {rclcpp::Parameter("open_loop", true)});
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  for (const double yaw : {-1., 1.})
+  {
+    update(0., yaw, 0.);
+    EXPECT_DOUBLE_EQ(
+      command_itfs_[CMD_TRACTION_SINGLE_WHEEL]->get_optional().value(),
+      wheelbase_ / traction_wheels_radius_);
+  }
+}
+
 TEST_F(TricycleSteeringControllerSingleTractionTest, drive_after_spin)
 {
   SetUpController();
@@ -191,19 +312,6 @@ TEST_F(TricycleSteeringControllerSingleTractionTest, drive_after_spin)
   ASSERT_TRUE(configure_succeeds(controller_));
   ASSERT_TRUE(activate_succeeds(controller_));
 
-  const auto period = rclcpp::Duration::from_seconds(0.01);
-  auto time = controller_->get_node()->now();
-  auto update = [&](double linear, double angular, double steering_feedback)
-  {
-    time = time + period;
-    ASSERT_TRUE(state_itfs_[STATE_SINGLE_TRACTION_STEER_AXIS]->set_value(steering_feedback));
-    ControllerReferenceMsg msg;
-    msg.header.stamp = time;
-    msg.twist.linear.x = linear;
-    msg.twist.angular.z = angular;
-    controller_->input_ref_.set(msg);
-    ASSERT_EQ(controller_->update(time, period), controller_interface::return_type::OK);
-  };
   const auto & traction = command_itfs_[CMD_TRACTION_SINGLE_WHEEL];
   for (const double yaw : {-1., 1.})
   {

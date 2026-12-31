@@ -66,7 +66,7 @@ class TestableTricycleSteeringControllerSingleTraction
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, deactivate_success);
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, reactivate_success);
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, test_update_logic);
-  FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, drive_after_spin);
+  friend class TricycleSteeringControllerSingleTractionTest;
   FRIEND_TEST(TricycleSteeringControllerSingleTractionTest, test_update_logic_chained);
   FRIEND_TEST(
     TricycleSteeringControllerSingleTractionTest, receive_message_and_publish_updated_status);
@@ -133,7 +133,8 @@ public:
 
 protected:
   void SetUpController(
-    const std::string controller_name = "test_tricycle_steering_controller_single_traction")
+    const std::string controller_name = "test_tricycle_steering_controller_single_traction",
+    const std::vector<rclcpp::Parameter> & overrides = {})
   {
     controller_interface::ControllerInterfaceParams params;
     params.controller_name = controller_name;
@@ -141,6 +142,7 @@ protected:
     params.update_rate = 0;
     params.node_namespace = "";
     params.node_options = controller_->define_custom_node_options();
+    params.node_options.parameter_overrides(overrides);
     ASSERT_EQ(controller_->init(params), controller_interface::return_type::OK);
 
     if (position_feedback_ == true)

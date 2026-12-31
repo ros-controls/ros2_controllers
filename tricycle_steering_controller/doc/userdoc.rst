@@ -14,6 +14,17 @@ Two possible configurations are supported:
 
 For more details on controller's execution and interfaces check the :ref:`Steering Controller Library <steering_controllers_library_userdoc>`.
 
+Turning in place
+,,,,,,,,,,,,,,,,
+
+For a single traction wheel, a spin commands a steering angle of +π/2 or −π/2 according to the yaw direction.
+In closed loop, the controller holds traction at zero until the measured steering angle is within
+``spin_steering_tolerance`` of that target, even if ``reduce_wheel_speed_until_steering_reached`` is disabled.
+If the error exceeds the tolerance again or there is no valid feedback for the current update, traction returns to zero.
+Traction can step up to the requested wheel speed as soon as the error is within tolerance.
+Choose a tolerance that the steering joint can reach and hold.
+Open-loop spins command the wheel speed immediately.
+
 
 Parameters
 ,,,,,,,,,,,
