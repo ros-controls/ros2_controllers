@@ -198,14 +198,24 @@ protected:
       }
     }
     const auto goal_handle = sendActionGoal(points, 1.0, goal_options_).get();
+    if (!goal_handle)
+    {
+      throw std::runtime_error("Trajectory goal was rejected");
+    }
+    // The client can receive the response before goal_accepted_callback queues the trajectory.
+    // Wait for this goal without advancing update(), which would consume a pending cancel.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (!traj_controller_->has_active_goal(goal_handle->get_goal_id()))
+    {
+      if (std::chrono::steady_clock::now() >= deadline)
+      {
+        throw std::runtime_error("Timed out waiting for the trajectory goal to become active");
+      }
+      std::this_thread::yield();
+    }
     if (update_time_.nanoseconds() == 0)
     {
       update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
-    }
-    for (size_t k = 0; k < 100 && !traj_controller_->has_nontrivial_traj(); ++k)
-    {
-      UpdateCycles(1);
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     UpdateCycles(10);
     return goal_handle;
@@ -1854,12 +1864,14 @@ TEST_F(TestTrajectoryActions, goal_accepted_after_cancel_overrides_cancel_stop)
 {
   SetUpExecutor();
   const auto cancelled_goal = SendGoalAndStartMoving();
+  const auto cancelled_trajectory = traj_controller_->get_installed_trajectory_msg();
   ASSERT_EQ(
     std::future_status::ready,
     action_client_->async_cancel_goal(cancelled_goal).wait_for(std::chrono::seconds(1)));
 
   SendGoalAndStartMoving();
 
+  EXPECT_NE(cancelled_trajectory, traj_controller_->get_installed_trajectory_msg());
   EXPECT_TRUE(traj_controller_->has_nontrivial_traj());
 }
 
