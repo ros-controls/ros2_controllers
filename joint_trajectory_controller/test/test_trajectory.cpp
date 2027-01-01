@@ -1480,6 +1480,73 @@ TEST(TestTrajectory, fill_cubic_spline_velocities_rejects_non_increasing_timing)
   }
 }
 
+class DiscardElapsedWaypoints : public ::testing::Test
+{
+protected:
+  // waypoints 1, 2, 3 due 1, 2, 3 s after the start
+  static trajectory_msgs::msg::JointTrajectory trajectory(const rclcpp::Time & start)
+  {
+    trajectory_msgs::msg::JointTrajectory msg;
+    msg.header.stamp = start;
+    for (int32_t i = 1; i <= 3; ++i)
+    {
+      trajectory_msgs::msg::JointTrajectoryPoint point;
+      point.positions = {static_cast<double>(i)};
+      point.time_from_start.sec = i;
+      msg.points.push_back(point);
+    }
+    return msg;
+  }
+
+  const rclcpp::Time now_{100, 0, RCL_ROS_TIME};
+  const rclcpp::Duration period_{0, 10000000};
+};
+
+TEST_F(DiscardElapsedWaypoints, keeps_the_schedule_of_the_others)
+{
+  auto msg = trajectory(now_ - rclcpp::Duration::from_seconds(1.5));
+  EXPECT_EQ(1u, joint_trajectory_controller::discard_elapsed_waypoints(msg, now_, period_));
+
+  ASSERT_EQ(2u, msg.points.size());
+  EXPECT_DOUBLE_EQ(2.0, msg.points[0].positions[0]);
+  EXPECT_NEAR(0.5, rclcpp::Duration(msg.points[0].time_from_start).seconds(), 1e-9);
+  EXPECT_NEAR(1.5, rclcpp::Duration(msg.points[1].time_from_start).seconds(), 1e-9);
+  EXPECT_EQ(0, rclcpp::Time(msg.header.stamp).nanoseconds());
+}
+
+TEST_F(DiscardElapsedWaypoints, takes_speed_scaling_into_account)
+{
+  auto msg = trajectory(now_ - rclcpp::Duration::from_seconds(3.0));  // 1.5 s in at half speed
+  EXPECT_EQ(1u, joint_trajectory_controller::discard_elapsed_waypoints(msg, now_, period_, 0.5));
+  EXPECT_NEAR(0.5, rclcpp::Duration(msg.points[0].time_from_start).seconds(), 1e-9);
+}
+
+TEST_F(DiscardElapsedWaypoints, waypoint_due_before_the_next_command)
+{
+  auto msg = trajectory(now_ - rclcpp::Duration::from_seconds(1.995));  // the second in 5 ms
+  EXPECT_EQ(2u, joint_trajectory_controller::discard_elapsed_waypoints(msg, now_, period_));
+  EXPECT_NEAR(1.005, rclcpp::Duration(msg.points[0].time_from_start).seconds(), 1e-9);
+
+  // the last one has to be reached
+  msg = trajectory(now_ - rclcpp::Duration::from_seconds(2.995));
+  EXPECT_EQ(2u, joint_trajectory_controller::discard_elapsed_waypoints(msg, now_, period_));
+  ASSERT_EQ(1u, msg.points.size());
+  EXPECT_NEAR(0.005, rclcpp::Duration(msg.points[0].time_from_start).seconds(), 1e-9);
+}
+
+TEST_F(DiscardElapsedWaypoints, leaves_the_rest_as_it_is)
+{
+  // starts now, starts at this instant, starts later, has ended
+  for (const auto & start :
+       {rclcpp::Time(0, 0, RCL_ROS_TIME), now_, now_ + rclcpp::Duration::from_seconds(1.0),
+        now_ - rclcpp::Duration::from_seconds(3.0)})
+  {
+    auto msg = trajectory(start);
+    EXPECT_EQ(0u, joint_trajectory_controller::discard_elapsed_waypoints(msg, now_, period_));
+    EXPECT_EQ(trajectory(start), msg);
+  }
+}
+
 TEST(TestAllFinite, empty_vector_is_finite)
 {
   EXPECT_TRUE(joint_trajectory_controller::all_finite({}));

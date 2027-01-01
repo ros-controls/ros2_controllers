@@ -1863,6 +1863,42 @@ TEST_F(TestTrajectoryActions, goal_accepted_after_cancel_overrides_cancel_stop)
   EXPECT_TRUE(traj_controller_->has_nontrivial_traj());
 }
 
+// The feedback index counts the waypoints the client sent, including the ones discarded as elapsed.
+TEST_F(TestTrajectoryActions, feedback_index_of_goal_starting_in_the_past)
+{
+  SetUpExecutor();
+  update_time_ = traj_controller_->get_node()->now();  // the clock goals are stamped with
+  SendGoalAndStartMoving();
+
+  // a waypoint every 0.1 s, the first four of them already due
+  FollowJointTrajectoryMsg::Goal goal;
+  goal.trajectory.joint_names = joint_names_;
+  goal.trajectory.header.stamp = update_time_ - rclcpp::Duration::from_seconds(0.45);
+  for (size_t k = 1; k <= 10; ++k)
+  {
+    JointTrajectoryPoint point;
+    point.time_from_start = rclcpp::Duration::from_seconds(0.1 * static_cast<double>(k));
+    point.positions = INITIAL_POS_JOINTS;
+    goal.trajectory.points.push_back(point);
+  }
+
+  std::promise<int32_t> index_promise;
+  std::once_flag first_feedback;
+  goal_options_.feedback_callback = [&](auto, const auto feedback)
+  { std::call_once(first_feedback, [&] { index_promise.set_value(feedback->index); }); };
+  action_client_->async_send_goal(goal, goal_options_).get();
+
+  // no time passes meanwhile, so the index doesn't depend on when the feedback arrives
+  auto index = index_promise.get_future();
+  for (size_t k = 0;
+       k < 1000 && index.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready; ++k)
+  {
+    traj_controller_->update(update_time_, rclcpp::Duration::from_seconds(0.0));
+  }
+  ASSERT_EQ(std::future_status::ready, index.wait_for(std::chrono::seconds(0)));
+  EXPECT_EQ(4, index.get());
+}
+
 TEST_P(TestTrajectoryActionsTestParameterized, test_allow_nonzero_velocity_at_trajectory_end_true)
 {
   std::vector<rclcpp::Parameter> params = {

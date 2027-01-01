@@ -100,6 +100,8 @@ protected:
   std::vector<bool> blend_commanded_;
   // Number of points prepended during a blend (prefix + bridge); used to offset action feedback
   size_t blend_prefix_size_ = 0;
+  // Number of points discarded because they were already due; used to offset action feedback
+  size_t discarded_waypoints_ = 0;
 
   // Degrees of freedom
   size_t dof_;

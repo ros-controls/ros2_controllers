@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <memory>
 
 #include "angles/angles.h"
@@ -589,6 +590,34 @@ bool Trajectory::has_trajectory_msg() const { return trajectory_msg_.get() != nu
 bool Trajectory::has_nontrivial_msg() const
 {
   return has_trajectory_msg() && trajectory_msg_->points.size() > 1;
+}
+
+size_t discard_elapsed_waypoints(
+  trajectory_msgs::msg::JointTrajectory & msg, const rclcpp::Time & now,
+  const rclcpp::Duration & period, double scaling_factor)
+{
+  const rclcpp::Time start(msg.header.stamp, now.get_clock_type());
+  if (msg.points.empty() || start.nanoseconds() == 0 || start >= now)
+  {
+    return 0;
+  }
+  const rclcpp::Duration elapsed = (now - start) * scaling_factor;
+  const auto last = std::prev(msg.points.end());
+  if (rclcpp::Duration(last->time_from_start) <= elapsed)
+  {
+    return 0;
+  }
+  const auto first_ahead = std::find_if(
+    msg.points.begin(), last,
+    [&](const auto & point) { return rclcpp::Duration(point.time_from_start) > elapsed + period; });
+  const auto discarded = static_cast<size_t>(std::distance(msg.points.begin(), first_ahead));
+  msg.points.erase(msg.points.begin(), first_ahead);
+  for (auto & point : msg.points)
+  {
+    point.time_from_start = rclcpp::Duration(point.time_from_start) - elapsed;
+  }
+  msg.header.stamp = builtin_interfaces::msg::Time();
+  return discarded;
 }
 
 bool all_finite(const std::vector<double> & values)

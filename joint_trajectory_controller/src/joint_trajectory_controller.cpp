@@ -306,6 +306,11 @@ controller_interface::return_type JointTrajectoryController::update(
     new_external_msg && current_trajectory_msg != new_external_msg &&
     (rt_has_pending_goal_ && !rt_active_goal_local_) == false)
   {
+    // whether it is blended or replaces, a trajectory that started in the past keeps its schedule
+    discarded_waypoints_ =
+      params_.allow_trajectory_replacement
+        ? discard_elapsed_waypoints(*new_external_msg, time, update_period_, scaling_factor_.load())
+        : 0;
     bool blended = false;
     if (
       params_.allow_trajectory_replacement && has_active_trajectory() &&
@@ -509,9 +514,12 @@ controller_interface::return_type JointTrajectoryController::update(
             feedback.actual = state_current_;
             feedback.desired = state_desired_;
             feedback.error = state_error_;
-            // report the index relative to the trajectory the client sent (a blend prepends points)
+            // report the index relative to the trajectory the client sent (a blend prepends points,
+            // elapsed ones were discarded)
             feedback.index = std::max(
-              0, static_cast<int32_t>(next_point_index) - static_cast<int32_t>(blend_prefix_size_));
+              0, static_cast<int32_t>(next_point_index) +
+                   static_cast<int32_t>(discarded_waypoints_) -
+                   static_cast<int32_t>(blend_prefix_size_));
           });
 
         // check abort

@@ -2185,12 +2185,15 @@ TEST_P(TrajectoryControllerTestParameterized, test_ignore_partial_old_trajectory
   const auto delay = std::chrono::milliseconds(500);
   builtin_interfaces::msg::Duration time_from_start{rclcpp::Duration(delay)};
 
+  // Use node clock, otherwise points_new is rejected because it seems to end in the past.
+  const rclcpp::Time start_time = traj_controller_->get_node()->now();
+
   // send points_old and wait to reach first point
   publish(time_from_start, points_old, rclcpp::Time());
   expected_actual.positions = {points_old[0].begin(), points_old[0].end()};
   traj_controller_->wait_for_trajectory(executor);
   auto end_time = updateControllerAsync(
-    rclcpp::Duration(delay), rclcpp::Time(0, 0, RCL_STEADY_TIME),
+    rclcpp::Duration(delay), start_time,
     rclcpp::Duration::from_seconds(1.0 / traj_controller_->get_update_rate()));
 
   if (traj_controller_->has_position_command_interface())
@@ -2209,9 +2212,9 @@ TEST_P(TrajectoryControllerTestParameterized, test_ignore_partial_old_trajectory
   //  New trajectory first point is in the past, second is in the future
   rclcpp::Time new_traj_start = end_time - delay - std::chrono::milliseconds(100);
   publish(time_from_start, points_new, new_traj_start);
-  // it should not have accepted the new goal but finish the old one
-  expected_actual.positions = {points_old[1].begin(), points_old[1].end()};
-  expected_desired.positions = {points_old[1].begin(), points_old[1].end()};
+  // it should discard the first point and reach the second one on schedule
+  expected_actual.positions = {points_new[1].begin(), points_new[1].end()};
+  expected_desired.positions = {points_new[1].begin(), points_new[1].end()};
   waitAndCompareState(
     expected_actual, expected_desired, executor, rclcpp::Duration(delay), 0.1, end_time);
 }
@@ -2556,6 +2559,61 @@ TEST_F(TrajectoryControllerTest, blend_onto_not_yet_started_trajectory_holds_the
   EXPECT_LT(peak, 4.0) << "blend bridged onto the old trajectory's un-started timeline, driving the"
                           " reference far past it (reference was "
                        << ref_at_arrival << " when the new trajectory arrived)";
+}
+
+// A trajectory that arrives late continues on its own schedule instead of starting over.
+TEST_F(TrajectoryControllerTest, blend_past_stamp_discards_elapsed_waypoints)
+{
+  rclcpp::executors::SingleThreadedExecutor executor;
+  SetUpAndActivateTrajectoryController(
+    executor, {rclcpp::Parameter("allow_trajectory_replacement", true)});
+
+  const rclcpp::Time start_time = traj_controller_->get_node()->now();
+
+  // position = time for all joints, sent twice: at its start and again 0.45 s later
+  std::vector<std::vector<double>> ramp;
+  for (int i = 1; i <= 20; ++i)
+  {
+    ramp.push_back(std::vector<double>(3, 0.1 * i));
+  }
+  publish(rclcpp::Duration::from_seconds(0.1), ramp, rclcpp::Time(0, 0, RCL_STEADY_TIME));
+  traj_controller_->wait_for_trajectory(executor);
+  auto t = updateControllerAsync(rclcpp::Duration::from_seconds(0.45), start_time);
+
+  publish(rclcpp::Duration::from_seconds(0.1), ramp, start_time);
+  traj_controller_->wait_for_trajectory(executor);
+  t = updateControllerAsync(rclcpp::Duration::from_seconds(0.1), t);
+
+  EXPECT_NEAR(
+    traj_controller_->get_state_reference().positions[0], (t - start_time).seconds(), 0.03);
+}
+
+// An idle controller joins a late trajectory at the next waypoint, without a jump.
+TEST_F(TrajectoryControllerTest, past_stamp_while_idle_does_not_jump)
+{
+  rclcpp::executors::SingleThreadedExecutor executor;
+  SetUpAndActivateTrajectoryController(executor);
+  const rclcpp::Time start_time = traj_controller_->get_node()->now();
+  auto t = updateControllerAsync(rclcpp::Duration::from_seconds(0.05), start_time);
+  const double held = traj_controller_->get_state_reference().positions[0];
+
+  // 1 rad/s, starting 1 rad above the held position 0.45 s ago
+  std::vector<std::vector<double>> ramp;
+  for (int i = 1; i <= 10; ++i)
+  {
+    ramp.push_back(std::vector<double>(3, held + 1.0 + 0.1 * i));
+  }
+  const rclcpp::Time ramp_start = t - rclcpp::Duration::from_seconds(0.45);
+  publish(rclcpp::Duration::from_seconds(0.1), ramp, ramp_start);
+  traj_controller_->wait_for_trajectory(executor);
+
+  t = updateControllerAsync(rclcpp::Duration::from_seconds(0.0), t);
+  EXPECT_NEAR(traj_controller_->get_state_reference().positions[0], held, 0.01);
+
+  t = updateControllerAsync(rclcpp::Duration::from_seconds(0.2), t);
+  EXPECT_NEAR(
+    traj_controller_->get_state_reference().positions[0], held + 1.0 + (t - ramp_start).seconds(),
+    0.03);
 }
 
 TEST_P(TrajectoryControllerTestParameterized, test_jump_when_state_tracking_error_updated)

@@ -242,6 +242,17 @@ bool fill_cubic_spline_velocities(
 /** \brief True iff every element of \p values is finite (vacuously true if empty). */
 bool all_finite(const std::vector<double> & values);
 
+/**
+ * \brief Discard the waypoints that are already due and time the others from \p now.
+ *
+ * One due within \p period can't be reached without a jump and is discarded too, unless it is the
+ * last. A trajectory that starts now or later, or has ended, is left as it is.
+ * \return Number of waypoints discarded.
+ */
+size_t discard_elapsed_waypoints(
+  trajectory_msgs::msg::JointTrajectory & msg, const rclcpp::Time & now,
+  const rclcpp::Duration & period, double scaling_factor = 1.0);
+
 }  // namespace joint_trajectory_controller
 
 #endif  // JOINT_TRAJECTORY_CONTROLLER__TRAJECTORY_HPP_
