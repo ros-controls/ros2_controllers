@@ -87,10 +87,73 @@ public:
   using AdmittanceRule::parameters_;
 };
 
-class MassMatrixTransformationTest : public ::testing::Test
+std::vector<rclcpp::Parameter> makeAdmittanceParameters(
+  const std::string & ft_sensor_frame, const double filter_coeff,
+  const std::string & fixed_world_frame, const std::string & gravity_comp_frame,
+  const std::vector<double> & cog_pos, const double cog_force)
+{
+  return {
+    {"joints",
+     std::vector<std::string>{"joint1", "joint2", "joint3", "joint4", "joint5", "joint6"}},
+    {"command_interfaces", std::vector<std::string>{"position"}},
+    {"state_interfaces", std::vector<std::string>{"position", "velocity"}},
+    {"chainable_command_interfaces", std::vector<std::string>{"position", "velocity"}},
+    {"admittance.mass", std::vector<double>{1.0, 1.0, 1.0, 0.05, 0.05, 0.05}},
+    {"admittance.stiffness", std::vector<double>{50.0, 50.0, 50.0, 1.0, 1.0, 1.0}},
+    {"admittance.damping_ratio", std::vector<double>{0.7, 0.7, 0.7, 0.7, 0.7, 0.7}},
+    {"admittance.selected_axes", std::vector<bool>{true, true, true, true, true, true}},
+    {"admittance.joint_damping", 5.0},
+    {"kinematics.plugin_name", std::string("kinematics_interface_kdl/KinematicsInterfaceKDL")},
+    {"kinematics.plugin_package", std::string("kinematics_interface")},
+    {"kinematics.base", std::string("base_link")},
+    {"kinematics.tip", std::string("tool0")},
+    {"ft_sensor.name", std::string("ft_sensor")},
+    {"ft_sensor.frame.id", ft_sensor_frame},
+    {"ft_sensor.filter_coefficient", filter_coeff},
+    {"control.frame.id", std::string("tool0")},
+    {"fixed_world_frame.frame.id", fixed_world_frame},
+    {"gravity_compensation.frame.id", gravity_comp_frame},
+    {"gravity_compensation.CoG.pos", cog_pos},
+    {"gravity_compensation.CoG.force", cog_force}};
+}
+
+void setupIdentityDeltaConversionMocks(MockKinematicsInterface & mock_kinematics)
+{
+  // Use identity Jacobian: cartesian deltas = joint deltas
+  // This allows mass matrix effects to propagate directly to joint space
+  EXPECT_CALL(
+    mock_kinematics, convert_cartesian_deltas_to_joint_deltas(
+                       ::testing::_, ::testing::_, ::testing::_, ::testing::_))
+    .WillRepeatedly(
+      ::testing::Invoke(
+        [](
+          const Eigen::VectorXd &, const Vector6d & cartesian_deltas, const std::string &,
+          Eigen::VectorXd & joint_deltas) -> bool
+        {
+          joint_deltas = cartesian_deltas;
+          return true;
+        }));
+
+  // Mock inverse kinematics: convert joint space back to Cartesian space
+  // Used by admittance rule to update admittance_velocity from joint_vel
+  EXPECT_CALL(
+    mock_kinematics, convert_joint_deltas_to_cartesian_deltas(
+                       ::testing::_, ::testing::_, ::testing::_, ::testing::_))
+    .WillRepeatedly(
+      ::testing::Invoke(
+        [](
+          const Eigen::VectorXd &, const Eigen::VectorXd & joint_deltas, const std::string &,
+          Vector6d & cartesian_deltas) -> bool
+        {
+          cartesian_deltas = joint_deltas;
+          return true;
+        }));
+}
+
+class AdmittanceRuleTestBase : public ::testing::Test
 {
 protected:
-  static void SetUpTestCase()
+  static void SetUpTestSuite()
   {
     if (!rclcpp::ok())
     {
@@ -98,7 +161,7 @@ protected:
     }
   }
 
-  static void TearDownTestCase()
+  static void TearDownTestSuite()
   {
     if (rclcpp::ok())
     {
@@ -106,54 +169,14 @@ protected:
     }
   }
 
-  void SetUp() override
+  void initAdmittanceRule(
+    const std::string & node_name, const std::vector<rclcpp::Parameter> & params)
   {
-    // Initialize node with required parameters for admittance controller
-    createNodeWithParameters();
-
-    // Create admittance rule with mock kinematics
-    param_listener_ = std::make_shared<admittance_controller::ParamListener>(node_);
-    admittance_rule_ = std::make_unique<TestableAdmittanceRule>(param_listener_);
-
-    // Inject mock kinematics interface
-    auto mock_kinematics = std::make_unique<MockKinematicsInterface>();
-    mock_kinematics_ptr_ = mock_kinematics.get();
-    admittance_rule_->kinematics_ = std::move(mock_kinematics);
-  }
-
-private:
-  // Creates ROS node and declares all required parameters
-  void createNodeWithParameters()
-  {
-    std::vector<rclcpp::Parameter> params = {
-      {"joints",
-       std::vector<std::string>{"joint1", "joint2", "joint3", "joint4", "joint5", "joint6"}},
-      {"command_interfaces", std::vector<std::string>{"position"}},
-      {"state_interfaces", std::vector<std::string>{"position", "velocity"}},
-      {"chainable_command_interfaces", std::vector<std::string>{"position", "velocity"}},
-      {"admittance.mass", std::vector<double>{1.0, 1.0, 1.0, 0.05, 0.05, 0.05}},
-      {"admittance.stiffness", std::vector<double>{50.0, 50.0, 50.0, 1.0, 1.0, 1.0}},
-      {"admittance.damping_ratio", std::vector<double>{0.7, 0.7, 0.7, 0.7, 0.7, 0.7}},
-      {"admittance.selected_axes", std::vector<bool>{true, true, true, true, true, true}},
-      {"admittance.joint_damping", 5.0},
-      {"kinematics.plugin_name", std::string("kinematics_interface_kdl/KinematicsInterfaceKDL")},
-      {"kinematics.plugin_package", std::string("kinematics_interface")},
-      {"kinematics.base", std::string("base_link")},
-      {"kinematics.tip", std::string("tool0")},
-      {"ft_sensor.name", std::string("ft_sensor")},
-      {"ft_sensor.frame.id", std::string("link_6")},
-      {"ft_sensor.filter_coefficient", 0.05},
-      {"control.frame.id", std::string("tool0")},
-      {"fixed_world_frame.frame.id", std::string("base_link")},
-      {"gravity_compensation.frame.id", std::string("tool0")},
-      {"gravity_compensation.CoG.pos", std::vector<double>{0.0, 0.0, 0.0}},
-      {"gravity_compensation.CoG.force", 0.0}};
-
     rclcpp::NodeOptions options;
     options.parameter_overrides(params);
     options.allow_undeclared_parameters(true);
     options.automatically_declare_parameters_from_overrides(true);
-    node_ = std::make_shared<rclcpp::Node>("test_node", options);
+    node_ = std::make_shared<rclcpp::Node>(node_name, options);
 
     // Ensure all parameters are properly declared
     for (const auto & param : params)
@@ -163,9 +186,31 @@ private:
         node_->declare_parameter(param.get_name(), param.get_parameter_value());
       }
     }
+
+    param_listener_ = std::make_shared<admittance_controller::ParamListener>(node_);
+    admittance_rule_ = std::make_unique<TestableAdmittanceRule>(param_listener_);
+
+    auto mock_kinematics = std::make_unique<MockKinematicsInterface>();
+    mock_kinematics_ptr_ = mock_kinematics.get();
+    admittance_rule_->kinematics_ = std::move(mock_kinematics);
   }
 
+  std::shared_ptr<rclcpp::Node> node_;
+  std::shared_ptr<admittance_controller::ParamListener> param_listener_;
+  std::unique_ptr<TestableAdmittanceRule> admittance_rule_;
+  MockKinematicsInterface * mock_kinematics_ptr_;
+};
+
+class MassMatrixTransformationTest : public AdmittanceRuleTestBase
+{
 protected:
+  void SetUp() override
+  {
+    initAdmittanceRule(
+      "test_node",
+      makeAdmittanceParameters("link_6", 0.05, "base_link", "tool0", {0.0, 0.0, 0.0}, 0.0));
+  }
+
   // Configure mock kinematics with a deterministic link transform.
   void setupMockKinematics(const Eigen::Isometry3d & link_transform = Eigen::Isometry3d::Identity())
   {
@@ -180,35 +225,7 @@ protected:
             return true;
           }));
 
-    // Use identity Jacobian: cartesian deltas = joint deltas
-    // This allows mass matrix effects to propagate directly to joint space
-    EXPECT_CALL(
-      *mock_kinematics_ptr_, convert_cartesian_deltas_to_joint_deltas(
-                               ::testing::_, ::testing::_, ::testing::_, ::testing::_))
-      .WillRepeatedly(
-        ::testing::Invoke(
-          [](
-            const Eigen::VectorXd &, const Vector6d & cartesian_deltas, const std::string &,
-            Eigen::VectorXd & joint_deltas) -> bool
-          {
-            joint_deltas = cartesian_deltas;
-            return true;
-          }));
-
-    // Mock inverse kinematics: convert joint space back to Cartesian space
-    // Used by admittance rule to update admittance_velocity from joint_vel
-    EXPECT_CALL(
-      *mock_kinematics_ptr_, convert_joint_deltas_to_cartesian_deltas(
-                               ::testing::_, ::testing::_, ::testing::_, ::testing::_))
-      .WillRepeatedly(
-        ::testing::Invoke(
-          [](
-            const Eigen::VectorXd &, const Eigen::VectorXd & joint_deltas, const std::string &,
-            Vector6d & cartesian_deltas) -> bool
-          {
-            cartesian_deltas = joint_deltas;
-            return true;
-          }));
+    setupIdentityDeltaConversionMocks(*mock_kinematics_ptr_);
   }
 
   // Create admittance state with specified parameters
@@ -273,12 +290,6 @@ protected:
   static constexpr double DEFAULT_ROT_MASS = 0.05;
   static constexpr double DEFAULT_ROT_STIFFNESS = 1.0;
   static constexpr double DEFAULT_ROT_DAMPING = 0.1;
-
-  // Test fixture members
-  std::shared_ptr<rclcpp::Node> node_;
-  std::shared_ptr<admittance_controller::ParamListener> param_listener_;
-  std::unique_ptr<TestableAdmittanceRule> admittance_rule_;
-  MockKinematicsInterface * mock_kinematics_ptr_;
 };
 
 // Verify that calculate_admittance_rule succeeds with rotated control frame
@@ -446,6 +457,199 @@ TEST_F(MassMatrixTransformationTest, mass_transformation_affects_base_frame_resp
   // Sanity checks: both cases should produce non-zero motion
   EXPECT_GT(motion_low, 0.0) << "Low mass should produce measurable motion";
   EXPECT_GT(motion_high, 0.0) << "High mass should still produce some motion";
+}
+
+class GravityCompensationTiltedFrameTest : public AdmittanceRuleTestBase
+{
+protected:
+  static Eigen::Matrix3d rpyToRotation(double roll, double pitch, double yaw)
+  {
+    return (Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) *
+            Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) *
+            Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX()))
+      .toRotationMatrix();
+  }
+
+  void createRule(
+    const double cog_force, const std::vector<double> & cog_pos = {0.0, 0.0, 0.0},
+    const double filter_coeff = 1.0)
+  {
+    initAdmittanceRule(
+      "test_gravity_comp_node",
+      makeAdmittanceParameters(
+        "ft_sensor_frame", filter_coeff, "world", "cog_frame", cog_pos, cog_force));
+  }
+
+  void setupFrameTransforms(
+    const Eigen::Matrix3d & rot_world_base,
+    const Eigen::Matrix3d & rot_base_ft = Eigen::Matrix3d::Identity(),
+    const Eigen::Matrix3d & rot_base_cog = Eigen::Matrix3d::Identity(),
+    const Eigen::Matrix3d & rot_base_control = Eigen::Matrix3d::Identity())
+  {
+    // calculate_link_transform returns T_base_link (maps link vectors to kinematics.base).
+    // For fixed_world_frame, T_base_world has rotation R_base_world = R_world_base^T.
+    const Eigen::Matrix3d rot_base_world = rot_world_base.transpose();
+
+    EXPECT_CALL(
+      *mock_kinematics_ptr_, calculate_link_transform(::testing::_, ::testing::_, ::testing::_))
+      .WillRepeatedly(
+        ::testing::Invoke(
+          [rot_base_world, rot_base_ft, rot_base_cog, rot_base_control](
+            const Eigen::VectorXd &, const std::string & link_name,
+            Eigen::Isometry3d & transform) -> bool
+          {
+            transform.setIdentity();
+            if (link_name == "world")
+            {
+              transform.linear() = rot_base_world;
+            }
+            else if (link_name == "ft_sensor_frame")
+            {
+              transform.linear() = rot_base_ft;
+            }
+            else if (link_name == "cog_frame")
+            {
+              transform.linear() = rot_base_cog;
+            }
+            else if (link_name == "tool0")
+            {
+              transform.linear() = rot_base_control;
+            }
+            return true;
+          }));
+
+    setupIdentityDeltaConversionMocks(*mock_kinematics_ptr_);
+  }
+
+  static trajectory_msgs::msg::JointTrajectoryPoint makeZeroJointState()
+  {
+    trajectory_msgs::msg::JointTrajectoryPoint state;
+    state.positions.assign(6, 0.0);
+    state.velocities.assign(6, 0.0);
+    state.accelerations.assign(6, 0.0);
+    return state;
+  }
+
+  static geometry_msgs::msg::Wrench makeWrench(
+    const Eigen::Vector3d & force, const Eigen::Vector3d & torque)
+  {
+    geometry_msgs::msg::Wrench wrench;
+    wrench.force.x = force.x();
+    wrench.force.y = force.y();
+    wrench.force.z = force.z();
+    wrench.torque.x = torque.x();
+    wrench.torque.y = torque.y();
+    wrench.torque.z = torque.z();
+    return wrench;
+  }
+
+  static constexpr double TOL = 1e-9;
+};
+
+// Issue #2891: Base rolled 90 deg relative to fixed_world_frame (e.g., wall-mounted robot).
+// A sensor measuring exactly the 10 N tool weight must cancel to 0 N (not double to -20 N).
+TEST_F(GravityCompensationTiltedFrameTest, gravity_compensation_cancels_weight_at_roll_90_deg)
+{
+  const double weight = 10.0;
+  createRule(weight);
+
+  // world -> rpy=(pi/2, 0, 0) -> base_link
+  const Eigen::Matrix3d rot_world_base = rpyToRotation(M_PI / 2.0, 0.0, 0.0);
+  setupFrameTransforms(rot_world_base);
+
+  // Gravity (0, 0, -10) in world maps to (0, -10, 0) in base/sensor frame
+  const Eigen::Vector3d force_sensor(0.0, -weight, 0.0);
+  const auto measured_wrench = makeWrench(force_sensor, Eigen::Vector3d::Zero());
+
+  const auto current_state = makeZeroJointState();
+  const auto reference_state = makeZeroJointState();
+  auto desired_state = makeZeroJointState();
+
+  ASSERT_EQ(
+    admittance_rule_->update(
+      current_state, measured_wrench, reference_state, rclcpp::Duration::from_seconds(0.01),
+      desired_state),
+    controller_interface::return_type::OK);
+
+  const auto & state_msg = admittance_rule_->get_controller_state();
+  EXPECT_NEAR(state_msg.wrench_base.wrench.force.x, 0.0, TOL);
+  EXPECT_NEAR(state_msg.wrench_base.wrench.force.y, 0.0, TOL);
+  EXPECT_NEAR(state_msg.wrench_base.wrench.force.z, 0.0, TOL);
+  EXPECT_NEAR(state_msg.wrench_base.wrench.torque.x, 0.0, TOL);
+  EXPECT_NEAR(state_msg.wrench_base.wrench.torque.y, 0.0, TOL);
+  EXPECT_NEAR(state_msg.wrench_base.wrench.torque.z, 0.0, TOL);
+
+  for (size_t i = 0; i < desired_state.positions.size(); ++i)
+  {
+    EXPECT_NEAR(desired_state.positions[i], reference_state.positions[i], TOL);
+  }
+}
+
+// Combined roll/pitch/yaw tilt with non-zero CoG offset and rotated sensor/CoG frames,
+// verifying both gravity force/torque cancellation and accurate external wrench transformation.
+TEST_F(
+  GravityCompensationTiltedFrameTest,
+  gravity_compensation_and_external_wrench_with_combined_tilt_and_cog_offset)
+{
+  const double weight = 12.5;
+  const Eigen::Vector3d cog_pos(0.1, -0.05, 0.2);
+  createRule(weight, {cog_pos.x(), cog_pos.y(), cog_pos.z()});
+
+  const Eigen::Matrix3d rot_world_base = rpyToRotation(M_PI / 3.0, -M_PI / 5.0, M_PI / 4.0);
+  const Eigen::Matrix3d rot_base_ft = rpyToRotation(-M_PI / 6.0, M_PI / 4.0, M_PI / 3.0);
+  const Eigen::Matrix3d rot_base_cog = rpyToRotation(M_PI / 5.0, M_PI / 7.0, -M_PI / 2.0);
+  setupFrameTransforms(rot_world_base, rot_base_ft, rot_base_cog);
+
+  const Eigen::Matrix3d rot_world_ft = rot_world_base * rot_base_ft;
+  const Eigen::Matrix3d rot_world_cog = rot_world_base * rot_base_cog;
+
+  const Eigen::Vector3d weight_world(0.0, 0.0, -weight);
+  const Eigen::Vector3d gravity_torque_world = (rot_world_cog * cog_pos).cross(weight_world);
+
+  // Case 1: Pure static gravity (force + torque) must cancel completely to zero
+  const auto static_wrench = makeWrench(
+    rot_world_ft.transpose() * weight_world, rot_world_ft.transpose() * gravity_torque_world);
+
+  const auto current_state = makeZeroJointState();
+  const auto reference_state = makeZeroJointState();
+  auto desired_state = makeZeroJointState();
+
+  ASSERT_EQ(
+    admittance_rule_->update(
+      current_state, static_wrench, reference_state, rclcpp::Duration::from_seconds(0.01),
+      desired_state),
+    controller_interface::return_type::OK);
+
+  const auto & static_state = admittance_rule_->get_controller_state();
+  EXPECT_NEAR(static_state.wrench_base.wrench.force.x, 0.0, TOL);
+  EXPECT_NEAR(static_state.wrench_base.wrench.force.y, 0.0, TOL);
+  EXPECT_NEAR(static_state.wrench_base.wrench.force.z, 0.0, TOL);
+  EXPECT_NEAR(static_state.wrench_base.wrench.torque.x, 0.0, TOL);
+  EXPECT_NEAR(static_state.wrench_base.wrench.torque.y, 0.0, TOL);
+  EXPECT_NEAR(static_state.wrench_base.wrench.torque.z, 0.0, TOL);
+
+  // Case 2: External wrench superimposed on tool gravity must match R_base_world * ext_world
+  const Eigen::Vector3d ext_force_world(3.0, -4.5, 6.2);
+  const Eigen::Vector3d ext_torque_world(-0.8, 1.4, -0.3);
+  const auto loaded_wrench = makeWrench(
+    rot_world_ft.transpose() * (weight_world + ext_force_world),
+    rot_world_ft.transpose() * (gravity_torque_world + ext_torque_world));
+
+  ASSERT_EQ(
+    admittance_rule_->update(
+      current_state, loaded_wrench, reference_state, rclcpp::Duration::from_seconds(0.01),
+      desired_state),
+    controller_interface::return_type::OK);
+
+  const Eigen::Vector3d expected_force_base = rot_world_base.transpose() * ext_force_world;
+  const Eigen::Vector3d expected_torque_base = rot_world_base.transpose() * ext_torque_world;
+  const auto & loaded_state = admittance_rule_->get_controller_state();
+  EXPECT_NEAR(loaded_state.wrench_base.wrench.force.x, expected_force_base.x(), TOL);
+  EXPECT_NEAR(loaded_state.wrench_base.wrench.force.y, expected_force_base.y(), TOL);
+  EXPECT_NEAR(loaded_state.wrench_base.wrench.force.z, expected_force_base.z(), TOL);
+  EXPECT_NEAR(loaded_state.wrench_base.wrench.torque.x, expected_torque_base.x(), TOL);
+  EXPECT_NEAR(loaded_state.wrench_base.wrench.torque.y, expected_torque_base.y(), TOL);
+  EXPECT_NEAR(loaded_state.wrench_base.wrench.torque.z, expected_torque_base.z(), TOL);
 }
 
 }  // namespace test

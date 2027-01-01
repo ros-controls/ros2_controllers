@@ -165,10 +165,12 @@ controller_interface::return_type AdmittanceRule::update(
     reference_joint_state.positions, parameters_.ft_sensor.frame.id, tf);
   admittance_state_.ref_trans_base_ft = tf;
 
-  // --- world frame to base frame (we only need the rotation) ---
+  // --- base frame to world frame (we only need the rotation) ---
+  // calculate_link_transform returns T_base_world (maps world vectors to base);
+  // transpose its rotation to obtain R_world_base (maps base vectors to world).
   success &= kinematics_->calculate_link_transform(
     current_joint_state.positions, parameters_.fixed_world_frame.frame.id, tf);
-  const Eigen::Matrix3d rot_world_base = tf.rotation();
+  const Eigen::Matrix3d rot_world_base = tf.rotation().transpose();
 
   // --- control/base frame to base frame (rotation only) ---
   success &= kinematics_->calculate_link_transform(
