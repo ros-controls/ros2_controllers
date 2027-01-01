@@ -577,6 +577,44 @@ TEST_F(CartesianTrajectoryControllerTest, rejects_non_increasing_times)
   EXPECT_LT(joint_travel(), 1e-6);
 }
 
+// The joint spline fitted over the IK samples must keep the stop at a path reversal too, not
+// only the Cartesian path it is sampled from (#2757).
+TEST_F(CartesianTrajectoryControllerTest, joint_trajectory_stops_at_path_reversal)
+{
+  activate();
+  const Eigen::Isometry3d x0 = fk(HOME);
+  const auto out = offset_pose(x0, {0.1, 0.0, 0.0}, 0.0);
+  const auto back = offset_pose(x0, {0.09, 0.0, 0.0}, 0.0);
+
+  trajectory_msgs::msg::JointTrajectory joint_traj;
+  ASSERT_TRUE(
+    controller_->build_joint_trajectory(*make_multi_pose_msg(BASE, {out, back}, {}), joint_traj));
+
+  size_t turn = 0;
+  double farthest = -1.0;
+  for (size_t k = 0; k < joint_traj.points.size(); ++k)
+  {
+    const double reach =
+      (fk(joint_traj.points[k].positions).translation() - x0.translation()).x();
+    if (reach > farthest)
+    {
+      farthest = reach;
+      turn = k;
+    }
+  }
+  const auto & velocities = joint_traj.points[turn].velocities;
+  ASSERT_EQ(velocities.size(), HOME.size());
+  double fastest = 0.0;
+  for (const double v : velocities)
+  {
+    fastest = std::max(fastest, std::abs(v));
+  }
+  EXPECT_LT(fastest, 1e-6) << "a joint still moves at " << fastest
+                           << " rad/s at the turning point, t = "
+                           << rclcpp::Duration(joint_traj.points[turn].time_from_start).seconds()
+                           << " s";
+}
+
 // Durations that are not an exact multiple of resample_dt in floating point are still accepted.
 TEST_F(CartesianTrajectoryControllerTest, accepts_durations_with_rounding_error)
 {
