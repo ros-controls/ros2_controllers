@@ -15,12 +15,14 @@
 #include <gmock/gmock.h>
 
 #include <chrono>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
 #include <string>
 #include <thread>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -54,7 +56,11 @@ class TestableDiffDriveController : public diff_drive_controller::DiffDriveContr
 {
 public:
   using DiffDriveController::DiffDriveController;
+  using DiffDriveController::left_wheel_max_velocity_;
   using DiffDriveController::odometry_;
+  using DiffDriveController::ordered_exported_reference_interfaces_;
+  using DiffDriveController::previous_two_commands_;
+  using DiffDriveController::right_wheel_max_velocity_;
 
   /**
    * @brief wait_for_twist block until a new twist is received.
@@ -228,7 +234,8 @@ protected:
   controller_interface::return_type InitController(
     const std::vector<std::string> left_wheel_joints_init = left_wheel_names,
     const std::vector<std::string> right_wheel_joints_init = right_wheel_names,
-    const std::vector<rclcpp::Parameter> & parameters = {}, const std::string ns = "")
+    const std::vector<rclcpp::Parameter> & parameters = {}, const std::string ns = "",
+    const std::unordered_map<std::string, joint_limits::JointLimits> & limits = {})
   {
     auto node_options = rclcpp::NodeOptions();
     std::vector<rclcpp::Parameter> parameter_overrides;
@@ -245,12 +252,53 @@ protected:
     parameter_overrides.insert(parameter_overrides.end(), parameters.begin(), parameters.end());
     node_options.parameter_overrides(parameter_overrides);
     controller_interface::ControllerInterfaceParams params;
+    params.hard_joint_limits = limits;
     params.controller_name = controller_name;
     params.robot_description = urdf_;
     params.update_rate = 0;
     params.node_namespace = ns;
     params.node_options = node_options;
     return controller_->init(params);
+  }
+
+  static joint_limits::JointLimits velocity_limit(double value)
+  {
+    joint_limits::JointLimits limit;
+    limit.has_velocity_limits = true;
+    limit.max_velocity = value;
+    return limit;
+  }
+
+  void start_wheel_test(
+    const std::unordered_map<std::string, joint_limits::JointLimits> & limits,
+    std::vector<rclcpp::Parameter> params = {}, bool enable = true)
+  {
+    params.emplace_back("open_loop", true);
+    params.emplace_back("wheel_separation", 0.5);
+    if (enable)
+    {
+      params.emplace_back("enable_wheel_velocity_scaling", true);
+    }
+    ASSERT_EQ(
+      InitController(left_wheel_names, right_wheel_names, params, "", limits),
+      controller_interface::return_type::OK);
+    ASSERT_TRUE(controller_->set_chained_mode(true));
+    ASSERT_TRUE(configure_succeeds(controller_));
+    assignResourcesNoFeedback();
+    ASSERT_TRUE(activate_succeeds(controller_));
+  }
+
+  void check_wheels(double linear, double angular, double left, double right, double dt = 0.1)
+  {
+    const auto & refs = controller_->ordered_exported_reference_interfaces_;
+    ASSERT_EQ(refs.size(), 2u);
+    ASSERT_TRUE(refs[0]->set_value(linear));
+    ASSERT_TRUE(refs[1]->set_value(angular));
+    ASSERT_EQ(
+      controller_->update(controller_->get_node()->now(), rclcpp::Duration::from_seconds(dt)),
+      controller_interface::return_type::OK);
+    EXPECT_NEAR(left_wheel_vel_cmd_->get_optional().value(), left, 1e-9);
+    EXPECT_NEAR(right_wheel_vel_cmd_->get_optional().value(), right, 1e-9);
   }
 
   std::string controller_name;
@@ -1611,6 +1659,220 @@ TEST_F(TestDiffDriveController, test_open_loop_odometry_with_unclamped_input)
   ASSERT_TRUE(deactivate_succeeds(controller_));
   ASSERT_TRUE(cleanup_succeeds(controller_));
   executor.cancel();
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_disabled_by_default)
+{
+  ASSERT_NO_FATAL_FAILURE(start_wheel_test(
+    {{left_wheel_names[0], velocity_limit(10)}, {right_wheel_names[0], velocity_limit(10)}}, {},
+    false));
+  check_wheels(0.9, 1.2, 6, 12);
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_preserves_motion)
+{
+  ASSERT_NO_FATAL_FAILURE(start_wheel_test(
+    {{left_wheel_names[0], velocity_limit(10)}, {right_wheel_names[0], velocity_limit(10)}}));
+  check_wheels(0.9, 1.2, 5, 10);
+  check_wheels(0.9, -1.2, 10, 5);
+  check_wheels(-0.9, -1.2, -5, -10);
+  check_wheels(1.6, 1.6, 6, 10);
+  check_wheels(1.6, -1.6, 10, 6);
+  check_wheels(0, -8, 10, -10);
+  check_wheels(1, 4, 0, 10);
+  check_wheels(0.5, 0.4, 4, 6);
+  check_wheels(0, 0, 0, 0);
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_asymmetric_radii_and_limits)
+{
+  ASSERT_NO_FATAL_FAILURE(start_wheel_test(
+    {{left_wheel_names[0], velocity_limit(4)}, {right_wheel_names[0], velocity_limit(6)}},
+    {rclcpp::Parameter("left_wheel_radius_multiplier", 2.0)}));
+  check_wheels(0.9, 1.2, 1.5, 6);
+  check_wheels(0.9, -1.2, 4, 4);
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_missing_and_invalid_limits)
+{
+  joint_limits::JointLimits disabled;
+  disabled.max_velocity = 1;
+  ASSERT_EQ(
+    InitController(
+      {"l1", "l2", "l3"}, {"r1", "r2", "r3"},
+      {rclcpp::Parameter("enable_wheel_velocity_scaling", true)}, "",
+      {{"l1", disabled},
+       {"l2", velocity_limit(-1)},
+       {"l3", velocity_limit(std::numeric_limits<double>::quiet_NaN())},
+       {"r1", velocity_limit(12)},
+       {"r2", velocity_limit(10)}}),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->left_wheel_max_velocity_, std::numeric_limits<double>::infinity());
+  EXPECT_DOUBLE_EQ(controller_->right_wheel_max_velocity_, 10);
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_uses_strictest_limit_on_each_side)
+{
+  ASSERT_EQ(
+    InitController(
+      {left_wheel_names[0], "l2"}, {right_wheel_names[0], "r2"},
+      {rclcpp::Parameter("enable_wheel_velocity_scaling", true),
+       rclcpp::Parameter("open_loop", true), rclcpp::Parameter("wheel_separation", 0.5)},
+      "",
+      {{left_wheel_names[0], velocity_limit(10)},
+       {"l2", velocity_limit(12)},
+       {right_wheel_names[0], velocity_limit(15)},
+       {"r2", velocity_limit(11)}}),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(controller_->set_chained_mode(true));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  auto left = std::make_shared<hardware_interface::CommandInterface>("l2", HW_IF_VELOCITY);
+  auto right = std::make_shared<hardware_interface::CommandInterface>("r2", HW_IF_VELOCITY);
+  std::vector<LoanedCommandInterface> commands;
+  for (const auto & wheel : {left_wheel_vel_cmd_, left, right_wheel_vel_cmd_, right})
+  {
+    commands.emplace_back(wheel, nullptr);
+  }
+  controller_->assign_interfaces(std::move(commands), {});
+  controller_->export_reference_interfaces();
+  ASSERT_TRUE(activate_succeeds(controller_));
+  check_wheels(0.9, 1.2, 5.5, 11);
+  EXPECT_NEAR(left->get_optional().value(), 5.5, 1e-9);
+  EXPECT_NEAR(right->get_optional().value(), 11, 1e-9);
+  check_wheels(0.9, -1.2, 10, 5);
+  EXPECT_NEAR(left->get_optional().value(), 10, 1e-9);
+  EXPECT_NEAR(right->get_optional().value(), 5, 1e-9);
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_reconfigure_without_limits)
+{
+  ASSERT_EQ(
+    InitController(
+      left_wheel_names, right_wheel_names,
+      {rclcpp::Parameter("enable_wheel_velocity_scaling", true)}),
+    controller_interface::return_type::OK);
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  // Simulate limits left over from a previous configuration.
+  controller_->left_wheel_max_velocity_ = controller_->right_wheel_max_velocity_ = 1;
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->left_wheel_max_velocity_, std::numeric_limits<double>::infinity());
+  EXPECT_EQ(controller_->right_wheel_max_velocity_, std::numeric_limits<double>::infinity());
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_without_limits_passes_commands_through)
+{
+  ASSERT_NO_FATAL_FAILURE(start_wheel_test({}));
+  check_wheels(0.9, 1.2, 6, 12);
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_rejects_invalid_geometry)
+{
+  for (const auto & parameter :
+       {rclcpp::Parameter("left_wheel_radius_multiplier", 0.0),
+        rclcpp::Parameter("right_wheel_radius_multiplier", -1.0),
+        rclcpp::Parameter("left_wheel_radius_multiplier", std::numeric_limits<double>::infinity()),
+        rclcpp::Parameter("wheel_separation_multiplier", std::numeric_limits<double>::quiet_NaN()),
+        rclcpp::Parameter("wheel_separation_multiplier", 0.0)})
+  {
+    SCOPED_TRACE(parameter.get_name());
+    controller_ = std::make_unique<TestableDiffDriveController>();
+    ASSERT_EQ(
+      InitController(
+        left_wheel_names, right_wheel_names,
+        {rclcpp::Parameter("enable_wheel_velocity_scaling", true), parameter}),
+      controller_interface::return_type::OK);
+    EXPECT_FALSE(configure_succeeds(controller_));
+  }
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_stops_on_overflow_and_recovers)
+{
+  ASSERT_NO_FATAL_FAILURE(start_wheel_test(
+    {{left_wheel_names[0], velocity_limit(10)}, {right_wheel_names[0], velocity_limit(10)}}));
+  const double large = std::numeric_limits<double>::max();
+  check_wheels(0.9, 1.2, 5, 10);
+  check_wheels(large, 0, 0, 0);
+  check_wheels(0, large, 0, 0);
+  // Only the right wheel overflows. Both wheels must stop.
+  check_wheels(large / 10, large / 5, 0, 0);
+  EXPECT_DOUBLE_EQ(controller_->previous_two_commands_.back()[0], 0.0);
+  EXPECT_DOUBLE_EQ(controller_->previous_two_commands_.back()[1], 0.0);
+  EXPECT_DOUBLE_EQ(controller_->odometry_.getLinear(), 0.0);
+  EXPECT_DOUBLE_EQ(controller_->odometry_.getAngular(), 0.0);
+  check_wheels(0.9, 1.2, 5, 10);
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_one_limit)
+{
+  ASSERT_NO_FATAL_FAILURE(start_wheel_test({{right_wheel_names[0], velocity_limit(10)}}));
+  check_wheels(0.9, 1.2, 5, 10);
+  check_wheels(0.9, -1.2, 12, 6);
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_zero_limit)
+{
+  ASSERT_NO_FATAL_FAILURE(start_wheel_test({{left_wheel_names[0], velocity_limit(0)}}));
+  check_wheels(0.9, 1.2, 0, 0);
+  check_wheels(0.5, 2, 0, 10);
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_updates_odometry_and_published_twist)
+{
+  using Twist = geometry_msgs::msg::TwistStamped;
+  auto sub = pub_node->create_subscription<Twist>(
+    controller_name + "/cmd_vel_out", rclcpp::SystemDefaultsQoS(), [](Twist::ConstSharedPtr) {});
+  ASSERT_NO_FATAL_FAILURE(start_wheel_test(
+    {{left_wheel_names[0], velocity_limit(10)}, {right_wheel_names[0], velocity_limit(10)}},
+    {rclcpp::Parameter("publish_limited_velocity", true)}));
+  const auto discovery_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (sub->get_publisher_count() == 0 && std::chrono::steady_clock::now() < discovery_deadline)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_GT(sub->get_publisher_count(), 0u) << "Timed out discovering cmd_vel_out publisher";
+
+  Twist msg;
+  rclcpp::MessageInfo info;
+  bool received = false;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  do
+  {
+    check_wheels(0.9, 1.2, 5, 10);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    received = sub->take(msg, info);
+  } while (!received && std::chrono::steady_clock::now() < deadline);
+  ASSERT_TRUE(received) << "Timed out receiving cmd_vel_out after publisher discovery";
+  EXPECT_NEAR(msg.twist.linear.x, 0.75, 1e-9);
+  EXPECT_NEAR(msg.twist.angular.z, 1, 1e-9);
+  EXPECT_NEAR(controller_->odometry_.getLinear(), 0.75, 1e-9);
+  EXPECT_NEAR(controller_->odometry_.getAngular(), 1, 1e-9);
+}
+
+TEST_F(TestDiffDriveController, wheel_scaling_takes_priority_over_acceleration_and_jerk)
+{
+  ASSERT_NO_FATAL_FAILURE(start_wheel_test(
+    {{left_wheel_names[0], velocity_limit(10)}, {right_wheel_names[0], velocity_limit(10)}},
+    {rclcpp::Parameter("linear.x.max_acceleration", 0.2),
+     rclcpp::Parameter("linear.x.max_deceleration", -0.2),
+     rclcpp::Parameter("linear.x.max_jerk", 0.2), rclcpp::Parameter("linear.x.min_jerk", -0.2)}));
+  check_wheels(1, 0, 10, 10, 10);
+  check_wheels(1, 0, 10, 10, 1);
+  const auto & history = controller_->previous_two_commands_;
+  const double previous_acceleration = history.back()[0] - history.front()[0];
+  // At a one-second period, velocity differences give acceleration directly.
+  check_wheels(1, 12, -5, 10, 1);
+  const double acceleration = history.back()[0] - history.front()[0];
+  EXPECT_LT(acceleration, -0.2);
+  EXPECT_LT(acceleration - previous_acceleration, -0.2);
+  EXPECT_NEAR(history.back()[0], 0.25, 1e-9);
+  EXPECT_NEAR(history.back()[1], 3, 1e-9);
+  // Jerk limiting gives 0.25 - 0.75 + 0.2, then deceleration limits the drop to 0.2.
+  check_wheels(1, 0, 0.5, 0.5, 1);
+  EXPECT_NEAR(history.front()[0], 0.25, 1e-9);
+  EXPECT_NEAR(history.front()[1], 3, 1e-9);
+  EXPECT_NEAR(history.back()[0], 0.05, 1e-9);
 }
 
 int main(int argc, char ** argv)

@@ -111,6 +111,12 @@ diff_drive_controller:
     default_value: 0.5, # seconds
     description: "Timeout in seconds after which a command received on the ``cmd_vel`` topic is considered stale. A value of 0.0 disables the timeout.",
   }
+  enable_wheel_velocity_scaling: {
+    type: bool,
+    default_value: false,
+    read_only: true,
+    description: "Scale both wheel velocities together to respect joint velocity limits while preserving curvature.",
+  }
   publish_limited_velocity: {
     type: bool,
     default_value: false,

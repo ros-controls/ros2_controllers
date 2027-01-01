@@ -16,6 +16,7 @@
  * Author: Bence Magyar, Enrique Fernández, Manuel Meraz
  */
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -205,7 +206,7 @@ controller_interface::return_type DiffDriveController::update_and_write_commands
     return controller_interface::return_type::OK;
   }
 
-  // Apply speed limits and update buffers
+  // Apply speed limits
   double & last_linear = previous_two_commands_.back()[0];
   double & second_to_last_linear = previous_two_commands_.front()[0];
   double & last_angular = previous_two_commands_.back()[1];
@@ -213,13 +214,51 @@ controller_interface::return_type DiffDriveController::update_and_write_commands
 
   limiter_linear_->limit(linear_command, last_linear, second_to_last_linear, period.seconds());
   limiter_angular_->limit(angular_command, last_angular, second_to_last_angular, period.seconds());
-  previous_two_commands_.pop();
-  previous_two_commands_.push({{linear_command, angular_command}});
 
   // Apply (possibly new) multipliers:
   const double wheel_separation = params_.wheel_separation_multiplier * params_.wheel_separation;
   const double left_wheel_radius = params_.left_wheel_radius_multiplier * params_.wheel_radius;
   const double right_wheel_radius = params_.right_wheel_radius_multiplier * params_.wheel_radius;
+
+  double velocity_left =
+    (linear_command - angular_command * wheel_separation / 2.0) / left_wheel_radius;
+  double velocity_right =
+    (linear_command + angular_command * wheel_separation / 2.0) / right_wheel_radius;
+
+  if (params_.enable_wheel_velocity_scaling)
+  {
+    if (!std::isfinite(velocity_left) || !std::isfinite(velocity_right))
+    {
+      // Scaling an overflowing wheel velocity by zero would produce NaN.
+      linear_command = 0.0;
+      angular_command = 0.0;
+      velocity_left = 0.0;
+      velocity_right = 0.0;
+    }
+    else
+    {
+      // Wheel speed takes priority over acceleration and jerk limits.
+      const double abs_velocity_left = std::abs(velocity_left);
+      const double abs_velocity_right = std::abs(velocity_right);
+      double scale = 1.0;
+      if (abs_velocity_left > left_wheel_max_velocity_)
+      {
+        scale = left_wheel_max_velocity_ / abs_velocity_left;
+      }
+      if (abs_velocity_right > right_wheel_max_velocity_)
+      {
+        scale = std::min(scale, right_wheel_max_velocity_ / abs_velocity_right);
+      }
+
+      linear_command *= scale;
+      angular_command *= scale;
+      velocity_left *= scale;
+      velocity_right *= scale;
+    }
+  }
+
+  previous_two_commands_.pop();
+  previous_two_commands_.push({{linear_command, angular_command}});
 
   bool odometry_updated = false;
 
@@ -337,12 +376,6 @@ controller_interface::return_type DiffDriveController::update_and_write_commands
     realtime_limited_velocity_publisher_->try_publish(limited_velocity_message_);
   }
 
-  // Compute wheels velocities:
-  const double velocity_left =
-    (linear_command - angular_command * wheel_separation / 2.0) / left_wheel_radius;
-  const double velocity_right =
-    (linear_command + angular_command * wheel_separation / 2.0) / right_wheel_radius;
-
   // Set wheels velocities:
   bool set_command_error = false;
   for (size_t index = 0; index < static_cast<size_t>(wheels_per_side_); ++index)
@@ -381,6 +414,43 @@ controller_interface::CallbackReturn DiffDriveController::on_configure(
   const double wheel_separation = params_.wheel_separation_multiplier * params_.wheel_separation;
   const double left_wheel_radius = params_.left_wheel_radius_multiplier * params_.wheel_radius;
   const double right_wheel_radius = params_.right_wheel_radius_multiplier * params_.wheel_radius;
+
+  left_wheel_max_velocity_ = right_wheel_max_velocity_ = std::numeric_limits<double>::infinity();
+  if (params_.enable_wheel_velocity_scaling)
+  {
+    if (
+      !std::isfinite(left_wheel_radius) || left_wheel_radius <= 0.0 ||
+      !std::isfinite(right_wheel_radius) || right_wheel_radius <= 0.0 ||
+      !std::isfinite(wheel_separation) || wheel_separation <= 0.0)
+    {
+      RCLCPP_ERROR(
+        logger,
+        "Wheel velocity scaling requires finite, positive wheel radii and wheel separation.");
+      return controller_interface::CallbackReturn::ERROR;
+    }
+
+    const auto & limits = get_hard_joint_limits();
+    const auto cache_limit =
+      [&limits, &logger](const std::vector<std::string> & names, double & max_velocity)
+    {
+      for (const auto & name : names)
+      {
+        const auto it = limits.find(name);
+        if (
+          it == limits.end() || !it->second.has_velocity_limits ||
+          !std::isfinite(it->second.max_velocity) || it->second.max_velocity < 0.0)
+        {
+          RCLCPP_WARN(
+            logger, "Wheel joint '%s' has no valid velocity limit. Treating it as unlimited.",
+            name.c_str());
+          continue;
+        }
+        max_velocity = std::min(max_velocity, it->second.max_velocity);
+      }
+    };
+    cache_limit(params_.left_wheel_names, left_wheel_max_velocity_);
+    cache_limit(params_.right_wheel_names, right_wheel_max_velocity_);
+  }
 
   odometry_.setWheelParams(wheel_separation, left_wheel_radius, right_wheel_radius);
   odometry_.setVelocityRollingWindowSize(static_cast<size_t>(params_.velocity_rolling_window_size));

@@ -87,3 +87,32 @@ An example parameter file for this controller can be found in `the test director
 
 .. literalinclude:: ../test/config/test_diff_drive_controller.yaml
    :language: yaml
+
+Wheel velocity scaling
+----------------------
+
+Set ``enable_wheel_velocity_scaling=true`` to preserve the curvature of the command
+after the linear and angular limiters have run. This option is disabled by default.
+If a wheel would exceed its velocity limit, the controller scales both wheel speeds
+and both body velocities by the same factor. For example, with a limit of 10 rad/s
+on each wheel, commands of 6 and 12 rad/s become 5 and 10 rad/s.
+
+With scaling enabled, configuration fails if either wheel radius or the wheel
+separation is non-finite or non-positive after applying the geometry multipliers.
+
+During configuration, the controller caches the lowest available velocity limit on
+each side. It warns about each wheel without a velocity limit and treats that wheel
+as unlimited. If no limits are available, for example because the controller manager
+has ``enforce_command_limits=false``, scaling leaves finite wheel velocities unchanged.
+
+If inverse kinematics produces a non-finite velocity for either wheel, the controller
+commands both wheels to stop and sets the linear and angular velocities to zero for
+that update cycle. This also applies when no wheel velocity limits are available.
+
+The controller uses the final command for command history, open-loop odometry and
+``~/cmd_vel_out``. Closed-loop odometry continues to use hardware feedback.
+
+.. warning::
+
+   Wheel velocity limits take priority. Scaling can cause the final command to
+   exceed the configured acceleration or jerk limits.
