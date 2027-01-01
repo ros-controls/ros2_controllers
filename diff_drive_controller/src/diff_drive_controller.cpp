@@ -440,6 +440,7 @@ controller_interface::CallbackReturn DiffDriveController::on_configure(
         return;
       }
       // copy only accepted commands, with the effective timestamp
+      const rclcpp::Time now = get_node()->now();
       rclcpp::Time stamp = msg->header.stamp;
       if ((msg->header.stamp.sec == 0) && (msg->header.stamp.nanosec == 0))
       {
@@ -447,10 +448,18 @@ controller_interface::CallbackReturn DiffDriveController::on_configure(
           get_node()->get_logger(),
           "Received TwistStamped with zero timestamp, setting it to current "
           "time, this message will only be shown once");
-        stamp = get_node()->now();
+        stamp = now;
       }
 
-      const auto current_time_diff = get_node()->now() - stamp;
+      if (stamp > now)
+      {
+        RCLCPP_WARN_THROTTLE(
+          get_node()->get_logger(), *get_node()->get_clock(), 1000,
+          "Received TwistStamped with a timestamp in the future, using the current time instead");
+        stamp = now;
+      }
+
+      const auto current_time_diff = now - stamp;
 
       if (
         cmd_vel_timeout_ == rclcpp::Duration::from_seconds(0.0) ||
