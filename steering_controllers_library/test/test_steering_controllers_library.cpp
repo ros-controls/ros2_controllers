@@ -1031,8 +1031,7 @@ TEST_F(SteeringControllersLibraryTest, future_reference_times_out_after_arrival)
     controller_interface::return_type::OK);
   for (const auto wheel : {CMD_TRACTION_RIGHT_WHEEL, CMD_TRACTION_LEFT_WHEEL})
   {
-    EXPECT_NEAR(
-      controller_->command_interfaces_[wheel].get_optional().value(), 3.333333, 1e-6);
+    EXPECT_NEAR(controller_->command_interfaces_[wheel].get_optional().value(), 3.333333, 1e-6);
   }
 
   ASSERT_EQ(
