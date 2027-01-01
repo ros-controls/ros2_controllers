@@ -123,6 +123,18 @@ rclcpp_action::GoalResponse GripperActionController::goal_callback(
     return rclcpp_action::GoalResponse::REJECT;
   }
 
+  if (!goal_handle->command.name.empty())
+  {
+    if (goal_handle->command.name.size() != 1 || goal_handle->command.name[0] != params_.joint)
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "Received action goal for joint `%s`, but the controller is configured for `%s`",
+        goal_handle->command.name[0].c_str(), params_.joint.c_str());
+      return rclcpp_action::GoalResponse::REJECT;
+    }
+  }
+
   RCLCPP_INFO(get_node()->get_logger(), "Received & accepted new action goal");
   return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
