@@ -15,10 +15,13 @@
 #include "test_omni_wheel_drive_controller.hpp"
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <future>
 #include <mutex>
 #include <shared_mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "controller_interface/controller_interface_base.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
@@ -120,6 +123,38 @@ TEST_F(OmniWheelDriveControllerTest, configure_cleanup_configure_same_interfaces
   EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
   EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
   EXPECT_EQ(get_names(controller_->export_reference_interfaces()), ref_if_names);
+}
+
+TEST_F(OmniWheelDriveControllerTest, odom_and_tf_publishers_use_reliable_volatile_qos)
+{
+  ASSERT_EQ(InitController(), controller_interface::return_type::OK);
+  ASSERT_TRUE(configure_succeeds(controller_));
+
+  auto node = controller_->get_node();
+  const auto check_qos = [&](const std::string & topic)
+  {
+    std::vector<rclcpp::TopicEndpointInfo> infos;
+    for (int i = 0; i < 50 && infos.empty(); ++i)
+    {
+      for (const auto & info : node->get_publishers_info_by_topic(topic))
+      {
+        if (info.node_name() == controller_name_)
+        {
+          infos.push_back(info);
+        }
+      }
+      if (infos.empty())
+      {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      }
+    }
+    ASSERT_THAT(infos, ::testing::SizeIs(1)) << "no publisher found on " << topic;
+    EXPECT_EQ(infos[0].qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable) << topic;
+    EXPECT_EQ(infos[0].qos_profile().durability(), rclcpp::DurabilityPolicy::Volatile) << topic;
+  };
+
+  check_qos("/" + controller_name_ + "/odom");
+  check_qos("/tf");
 }
 
 TEST_F(OmniWheelDriveControllerTest, configure_succeeds_tf_prefix_no_namespace)
