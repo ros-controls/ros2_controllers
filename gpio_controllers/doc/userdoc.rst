@@ -16,6 +16,8 @@ Description of controller's interfaces
 - ``/<controller_name>/gpio_states`` [``control_msgs/msg/DynamicInterfaceGroupValues``]: Publishes all state interfaces of the given GPIO interfaces.
 - ``/<controller_name>/commands`` [``control_msgs/msg/DynamicInterfaceGroupValues``]:  A subscriber for configured command interfaces.
 
+Interfaces of type ``double`` and ``bool`` (``data_type="bool"`` in the URDF) are supported. The messages carry ``double`` values only, so ``bool`` states are published as ``0.0``/``1.0`` and any non-zero command sets a ``bool`` command interface to ``true``.
+
 
 Parameters
 ^^^^^^^^^^^^^^^^^^^^^^^^
