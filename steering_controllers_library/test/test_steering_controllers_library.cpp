@@ -990,6 +990,63 @@ TEST_F(SteeringControllersLibraryTest, reference_callback_uses_runtime_updated_t
     << "A 0.5 s old reference was rejected although reference_timeout is now 1.0 s";
 }
 
+// Regression test for https://github.com/ros-controls/ros2_controllers/issues/2810
+// The timeout must count from the arrival of a reference that is stamped in the future.
+TEST_F(SteeringControllersLibraryTest, future_reference_times_out_after_arrival)
+{
+  SetUpController();
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->set_chained_mode(false);
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_FALSE(controller_->is_in_chained_mode());
+  ASSERT_GT(controller_->ref_timeout_, rclcpp::Duration::from_seconds(0.0));
+
+  for (int i = 0; i < 50 && command_publisher_node_->count_subscribers(
+                              command_publisher_->get_topic_name()) == 0;
+       ++i)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+
+  const rclcpp::Duration future_offset = rclcpp::Duration::from_seconds(5.0);
+  const rclcpp::Time before_arrival = controller_->get_node()->now();
+  ControllerReferenceMsg msg;
+  msg.header.stamp = before_arrival + future_offset;
+  msg.twist.linear.x = 1.5;
+  msg.twist.angular.z = 0.0;
+  command_publisher_->publish(msg);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+  for (int i = 0; i < 100 && controller_->input_ref_.get().twist.linear.x != 1.5; ++i)
+  {
+    executor.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  const rclcpp::Time after_arrival = controller_->get_node()->now();
+  ASSERT_DOUBLE_EQ(controller_->input_ref_.get().twist.linear.x, 1.5)
+    << "A reference stamped in the future should still be accepted";
+
+  ASSERT_EQ(
+    controller_->update(before_arrival, rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  for (const auto wheel : {CMD_TRACTION_RIGHT_WHEEL, CMD_TRACTION_LEFT_WHEEL})
+  {
+    EXPECT_NEAR(
+      controller_->command_interfaces_[wheel].get_optional().value(), 3.333333, 1e-6);
+  }
+
+  ASSERT_EQ(
+    controller_->update(
+      after_arrival + controller_->ref_timeout_ + rclcpp::Duration::from_seconds(0.01),
+      rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  for (const auto wheel : {CMD_TRACTION_RIGHT_WHEEL, CMD_TRACTION_LEFT_WHEEL})
+  {
+    EXPECT_EQ(controller_->command_interfaces_[wheel].get_optional().value(), 0.0)
+      << "Wheels should halt once reference_timeout has elapsed since the reference arrived";
+  }
+}
+
 TEST_F(SteeringControllersLibraryTest, limited_velocity_published_when_subscribed)
 {
   auto node_options = controller_->define_custom_node_options();

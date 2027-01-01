@@ -83,6 +83,7 @@ class TestableAckermannSteeringController
   FRIEND_TEST(SteeringControllersLibraryTest, limited_velocity_published_when_subscribed);
   FRIEND_TEST(SteeringControllersLibraryTest, limited_velocity_published_without_subscriber);
   FRIEND_TEST(SteeringControllersLibraryTest, reference_callback_uses_runtime_updated_timeout);
+  FRIEND_TEST(SteeringControllersLibraryTest, future_reference_times_out_after_arrival);
   FRIEND_TEST(SteeringControllersLibraryTest, test_limiter_applies_jerk_and_angular_limits);
   FRIEND_TEST(
     SteeringControllersLibraryTest, test_jerk_limiter_restarts_from_rest_after_reference_gap);
