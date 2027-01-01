@@ -44,11 +44,11 @@ TEST(TestLoadCartesianTrajectoryController, load_and_configure)
     {"test_cartesian_trajectory_controller.type",
      "cartesian_trajectory_controller/CartesianTrajectoryController"});
 
-  ASSERT_NE(
-    cm.load_controller(
-      "test_cartesian_trajectory_controller",
-      "cartesian_trajectory_controller/CartesianTrajectoryController"),
-    nullptr);
+  const auto controller = cm.load_controller(
+    "test_cartesian_trajectory_controller",
+    "cartesian_trajectory_controller/CartesianTrajectoryController");
+  ASSERT_NE(controller, nullptr);
+  EXPECT_TRUE(controller->is_chainable());
 
   EXPECT_EQ(
     cm.configure_controller("test_cartesian_trajectory_controller"),
