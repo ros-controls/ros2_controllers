@@ -66,6 +66,8 @@ class TestableOmniWheelDriveController
     OmniWheelDriveControllerTest, normal_update_set_value_failure_still_updates_other_wheels);
   FRIEND_TEST(OmniWheelDriveControllerTest, command_with_zero_timestamp_is_accepted_with_warning);
   FRIEND_TEST(OmniWheelDriveControllerTest, zero_cmd_vel_timeout_disables_timeout);
+  FRIEND_TEST(
+    OmniWheelDriveControllerTest, command_with_future_timestamp_times_out_after_arrival);
   FRIEND_TEST(OmniWheelDriveControllerTest, 3_wheel_test);
   FRIEND_TEST(OmniWheelDriveControllerTest, 3_wheel_rot_test);
   FRIEND_TEST(OmniWheelDriveControllerTest, 4_wheel_rot_test);
