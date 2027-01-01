@@ -17,11 +17,13 @@
 #ifndef PARALLEL_GRIPPER_CONTROLLER__PARALLEL_GRIPPER_ACTION_CONTROLLER_IMPL_HPP_
 #define PARALLEL_GRIPPER_CONTROLLER__PARALLEL_GRIPPER_ACTION_CONTROLLER_IMPL_HPP_
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include <hardware_interface/types/hardware_interface_type_values.hpp>
+#include "lifecycle_msgs/msg/state.hpp"
 #include "parallel_gripper_controller/parallel_gripper_action_controller.hpp"
 
 namespace parallel_gripper_action_controller
@@ -29,15 +31,19 @@ namespace parallel_gripper_action_controller
 
 void GripperActionController::preempt_active_goal()
 {
-  // Cancels the currently active goal
+  // Terminates the currently active goal using pre-allocated RT-safe storage
   RealtimeGoalHandlePtr active_goal;
-  rt_active_goal_.get([&](const RealtimeGoalHandlePtr & goal) { active_goal = goal; });
+  rt_active_goal_.try_get([&](const RealtimeGoalHandlePtr & goal) { active_goal = goal; });
   if (active_goal)
   {
-    // Marks the current goal as canceled
-    active_goal->setCanceled(std::make_shared<GripperCommandAction::Result>());
-    rt_active_goal_.set([](RealtimeGoalHandlePtr & stored_value)
-                        { stored_value = RealtimeGoalHandlePtr(); });
+    if (pre_alloc_result_)
+    {
+      pre_alloc_result_->reached_goal = false;
+      pre_alloc_result_->stalled = false;
+    }
+    active_goal->setAborted(pre_alloc_result_);
+    rt_active_goal_.try_set([](RealtimeGoalHandlePtr & stored_value)
+                            { stored_value = RealtimeGoalHandlePtr(); });
   }
 }
 
@@ -111,11 +117,15 @@ controller_interface::return_type GripperActionController::update(
 rclcpp_action::GoalResponse GripperActionController::goal_callback(
   const rclcpp_action::GoalUUID &, std::shared_ptr<const GripperCommandAction::Goal> goal_handle)
 {
+  if (this->get_lifecycle_state().id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+  {
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "Can't accept new action goals. Controller is not running.");
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+
   if (goal_handle->command.position.size() != 1)
   {
-    pre_alloc_result_ = std::make_shared<control_msgs::action::ParallelGripperCommand::Result>();
-    pre_alloc_result_->state.position.resize(1);
-    pre_alloc_result_->state.effort.resize(1);
     RCLCPP_ERROR(
       get_node()->get_logger(),
       "Received action goal with wrong number of position values, expects 1, got %zu",
@@ -132,8 +142,17 @@ void GripperActionController::accepted_callback(
 {
   auto rt_goal = std::make_shared<RealtimeGoalHandle>(goal_handle);
 
+  // Capture any active goal so its terminal result can be flushed on this non-RT callback thread
+  // before replacing goal_handle_timer_ below.
+  RealtimeGoalHandlePtr prev_goal;
+  rt_active_goal_.get([&](const RealtimeGoalHandlePtr & goal) { prev_goal = goal; });
+
   // Accept new goal
   preempt_active_goal();
+  if (prev_goal)
+  {
+    prev_goal->runNonRealtime();
+  }
 
   // This is the non-realtime command_struct
   // We use command_ for sharing
@@ -200,10 +219,16 @@ rclcpp_action::CancelResponse GripperActionController::cancel_callback(
 
 void GripperActionController::set_hold_position()
 {
+  if (!joint_position_state_interface_.has_value())
+  {
+    RCLCPP_DEBUG(get_node()->get_logger(), "Joint position state interface is not available");
+    return;
+  }
   const auto position_op = joint_position_state_interface_->get().get_optional();
-  if (!position_op.has_value())
+  if (!position_op.has_value() || !std::isfinite(position_op.value()))
   {
     RCLCPP_DEBUG(get_node()->get_logger(), "Unable to retrieve data of joint position");
+    return;
   }
   command_struct_.position_cmd_ = position_op.value();
   command_struct_.effort_cmd_ = params_.max_effort;
@@ -287,6 +312,30 @@ controller_interface::CallbackReturn GripperActionController::on_configure(
     return controller_interface::CallbackReturn::ERROR;
   }
   RCLCPP_INFO(logger, "Joint name is : %s", params_.joint.c_str());
+
+  // Pre-allocate result message in non-RT configure step
+  pre_alloc_result_ = std::make_shared<control_msgs::action::ParallelGripperCommand::Result>();
+  pre_alloc_result_->state.position.resize(1);
+  pre_alloc_result_->state.effort.resize(1);
+  pre_alloc_result_->state.position[0] = 0.0;
+  pre_alloc_result_->state.effort[0] = computed_command_;
+  pre_alloc_result_->reached_goal = false;
+  pre_alloc_result_->stalled = false;
+
+  // Action interface (created in non-RT configure step)
+  // Keep only the newest goal request. A new goal preempts the active goal, so older
+  // queued goal requests are not useful.
+  goal_handle_timer_.reset();
+  action_server_.reset();
+  rcl_action_server_options_t action_server_options = rcl_action_server_get_default_options();
+  action_server_options.goal_service_qos.depth = 1;
+  action_server_ = rclcpp_action::create_server<control_msgs::action::ParallelGripperCommand>(
+    get_node(), "~/gripper_cmd",
+    std::bind(
+      &GripperActionController::goal_callback, this, std::placeholders::_1, std::placeholders::_2),
+    std::bind(&GripperActionController::cancel_callback, this, std::placeholders::_1),
+    std::bind(&GripperActionController::accepted_callback, this, std::placeholders::_1),
+    action_server_options);
 
   return controller_interface::CallbackReturn::SUCCESS;
 }
@@ -395,28 +444,16 @@ controller_interface::CallbackReturn GripperActionController::on_activate(
   command_struct_.velocity_cmd_ = params_.max_velocity;
   command_.try_set(command_struct_);
 
-  // Result
-  pre_alloc_result_ = std::make_shared<control_msgs::action::ParallelGripperCommand::Result>();
-  pre_alloc_result_->state.position.resize(1);
-  pre_alloc_result_->state.effort.resize(1);
-  pre_alloc_result_->state.position[0] = command_struct_.position_cmd_;
-  pre_alloc_result_->reached_goal = false;
-  pre_alloc_result_->stalled = false;
+  // Reset pre-allocated result fields without allocating in RT activate step
+  if (pre_alloc_result_)
+  {
+    pre_alloc_result_->state.position[0] = command_struct_.position_cmd_;
+    pre_alloc_result_->state.effort[0] = computed_command_;
+    pre_alloc_result_->reached_goal = false;
+    pre_alloc_result_->stalled = false;
+  }
 
   last_movement_time_.try_set(rclcpp::Time(0, 0, RCL_CLOCK_UNINITIALIZED));
-
-  // Action interface
-  // Keep only the newest goal request. A new goal preempts the active goal, so older
-  // queued goal requests are not useful.
-  rcl_action_server_options_t action_server_options = rcl_action_server_get_default_options();
-  action_server_options.goal_service_qos.depth = 1;
-  action_server_ = rclcpp_action::create_server<control_msgs::action::ParallelGripperCommand>(
-    get_node(), "~/gripper_cmd",
-    std::bind(
-      &GripperActionController::goal_callback, this, std::placeholders::_1, std::placeholders::_2),
-    std::bind(&GripperActionController::cancel_callback, this, std::placeholders::_1),
-    std::bind(&GripperActionController::accepted_callback, this, std::placeholders::_1),
-    action_server_options);
 
   return controller_interface::CallbackReturn::SUCCESS;
 }
@@ -424,11 +461,21 @@ controller_interface::CallbackReturn GripperActionController::on_activate(
 controller_interface::CallbackReturn GripperActionController::on_deactivate(
   const rclcpp_lifecycle::State &)
 {
+  preempt_active_goal();
   joint_position_command_interface_ = std::nullopt;
   joint_position_state_interface_ = std::nullopt;
   joint_velocity_state_interface_ = std::nullopt;
   joint_effort_command_interface_ = std::nullopt;
   joint_speed_command_interface_ = std::nullopt;
+  return controller_interface::CallbackReturn::SUCCESS;
+}
+
+controller_interface::CallbackReturn GripperActionController::on_cleanup(
+  const rclcpp_lifecycle::State &)
+{
+  goal_handle_timer_.reset();
+  action_server_.reset();
+  pre_alloc_result_.reset();
   return controller_interface::CallbackReturn::SUCCESS;
 }
 

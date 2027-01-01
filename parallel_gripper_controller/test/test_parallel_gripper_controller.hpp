@@ -30,7 +30,16 @@ namespace
 // subclassing and friending so we can access member variables
 class FriendGripperController : public parallel_gripper_action_controller::GripperActionController
 {
-  FRIEND_TEST(GripperControllerTest, CommandSuccessTest);
+public:
+  using GripperActionController::action_server_;
+  using GripperActionController::command_;
+  using GripperActionController::command_struct_;
+  using GripperActionController::goal_handle_timer_;
+  using GripperActionController::joint_position_state_interface_;
+  using GripperActionController::pre_alloc_result_;
+  using GripperActionController::RealtimeGoalHandlePtr;
+  using GripperActionController::rt_active_goal_;
+  using GripperActionController::set_hold_position;
 };
 class GripperControllerTest : public ::testing::Test
 {
