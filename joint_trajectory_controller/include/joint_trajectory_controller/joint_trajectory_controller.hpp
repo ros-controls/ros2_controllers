@@ -18,6 +18,7 @@
 #include <atomic>
 #include <functional>  // for std::reference_wrapper
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -112,6 +113,9 @@ protected:
   // Parameters from ROS for joint_trajectory_controller
   std::shared_ptr<ParamListener> param_listener_;
   Params params_;
+  // Guards params_ and default_tolerances_ against the executor callbacks that read them.
+  // update() only try-locks it and applies parameter changes on a later cycle if it is busy.
+  std::mutex params_mutex_;
   rclcpp::Duration update_period_{0, 0};
 
   rclcpp::Time traj_time_;
