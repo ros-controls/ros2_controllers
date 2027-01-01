@@ -327,14 +327,24 @@ CallbackReturn TricycleController::on_configure(const rclcpp_lifecycle::State & 
       }
       // update() modifies the stored command, so store a copy made outside the locked set()
       auto command = std::make_shared<TwistStamped>(*msg);
+      const rclcpp::Time now = get_node()->now();
       if ((command->header.stamp.sec == 0) && (command->header.stamp.nanosec == 0))
       {
         RCLCPP_WARN_ONCE(
           get_node()->get_logger(),
           "Received TwistStamped with zero timestamp, setting it to current "
           "time, this message will only be shown once");
-        command->header.stamp = get_node()->get_clock()->now();
+        command->header.stamp = now;
       }
+
+      if (rclcpp::Time(command->header.stamp) > now)
+      {
+        RCLCPP_WARN_THROTTLE(
+          get_node()->get_logger(), *get_node()->get_clock(), 1000,
+          "Received TwistStamped with a timestamp in the future, using the current time instead");
+        command->header.stamp = now;
+      }
+
       received_velocity_msg_ptr_.set([&command](std::shared_ptr<TwistStamped> & stored_value)
                                      { stored_value = std::move(command); });
     });
