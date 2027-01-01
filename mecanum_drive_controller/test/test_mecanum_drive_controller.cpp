@@ -615,6 +615,48 @@ TEST_F(MecanumDriveControllerTest, when_message_has_valid_timestamp_expect_refer
   EXPECT_EQ(reference.twist.angular.z, 0.0);
 }
 
+// Regression test for https://github.com/ros-controls/ros2_controllers/issues/2810
+// The timeout must count from the arrival of a reference that is stamped in the future.
+TEST_F(MecanumDriveControllerTest, when_reference_msg_is_in_future_expect_timeout_after_arrival)
+{
+  SetUpController();
+
+  rclcpp::executors::MultiThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  controller_->set_chained_mode(false);
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_FALSE(controller_->is_in_chained_mode());
+  ASSERT_GT(controller_->ref_timeout_, rclcpp::Duration::from_seconds(0.0));
+
+  const rclcpp::Duration future_offset = rclcpp::Duration::from_seconds(5.0);
+  const rclcpp::Time before_arrival = controller_->get_node()->now();
+  publish_commands(before_arrival + future_offset);
+  controller_->wait_for_commands(executor);
+  const rclcpp::Time after_arrival = controller_->get_node()->now();
+
+  ASSERT_EQ(
+    controller_->update(before_arrival, rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  for (const auto & command_itf : command_itfs_)
+  {
+    EXPECT_DOUBLE_EQ(command_itf->get_optional().value(), 3.0)
+      << "A reference stamped in the future should still be accepted";
+  }
+
+  ASSERT_EQ(
+    controller_->update(
+      after_arrival + controller_->ref_timeout_ + rclcpp::Duration::from_seconds(0.01),
+      rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  for (const auto & command_itf : command_itfs_)
+  {
+    EXPECT_EQ(command_itf->get_optional().value(), 0.0)
+      << "Wheels should halt once ref_timeout has elapsed since the reference arrived";
+  }
+}
+
 // when not in chainable mode and ref_msg_timedout expect
 // command_interfaces are set to 0.0 and when ref_msg is not timedout expect
 // command_interfaces are set to valid command values
