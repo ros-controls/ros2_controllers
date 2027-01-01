@@ -83,6 +83,7 @@ private:
   void set_all_state_interfaces_of_configured_gpios();
   InterfacesNames get_gpios_state_interfaces_names(const std::string & gpio_name) const;
   bool update_dynamic_map_parameters();
+  bool validate_gpio_commands(const CmdType & new_cmd) const;
   std::vector<hardware_interface::ComponentInfo> get_gpios_from_urdf() const;
 
 protected:
