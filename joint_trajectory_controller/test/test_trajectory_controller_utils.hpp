@@ -159,6 +159,21 @@ public:
   {
     return last_commanded_state_;
   }
+
+  /// Activation refuses a joint without a finite position, so a test that needs a joint this
+  /// controller never commanded sets it here, after activation
+  void set_last_commanded_position(const size_t index, const double position)
+  {
+    last_commanded_state_.positions[index] = position;
+  }
+
+  bool has_active_goal()
+  {
+    RealtimeGoalHandlePtr active_goal;
+    rt_active_goal_.get([&](const auto & goal) { active_goal = goal; });
+    return active_goal != nullptr;
+  }
+
   bool has_position_state_interface() const { return has_position_state_interface_; }
 
   bool has_velocity_state_interface() const { return has_velocity_state_interface_; }
