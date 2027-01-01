@@ -208,6 +208,8 @@ protected:
   std::atomic<bool> rt_has_pending_goal_{false};
   std::atomic<bool> rt_cancel_requested_{false};
   rclcpp::TimerBase::SharedPtr goal_handle_timer_;
+  // goal whose result goal_handle_timer_ sends
+  RealtimeGoalHandlePtr goal_handle_timer_goal_;
   rclcpp::Duration goal_handle_timer_period_ = rclcpp::Duration(50ms);
 
   // callback for topic interface
