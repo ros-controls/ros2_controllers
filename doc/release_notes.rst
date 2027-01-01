@@ -51,6 +51,7 @@ joint_state_broadcaster
 * Added parameter ``publish_dynamic_joint_states`` to enable/disable publishing of dynamic joint states. (`#2064 <https://github.com/ros-controls/ros2_controllers/pull/2064>`_)
 * Removed interfaces with other data types than double for publishing to ``dynamic_joint_states``. (`#2115 <https://github.com/ros-controls/ros2_controllers/pull/2115>`_)
 * ``dynamic_joint_states`` is not published anymore, and the parameter ``publish_dynamic_joint_states`` was removed.(`#2187 <https://github.com/ros-controls/ros2_controllers/pull/2187>`_)
+* Joints listed in ``extra_joints`` are now published even if they only have custom interfaces, with position, velocity and effort set to zero. (`#2684 <https://github.com/ros-controls/ros2_controllers/pull/2684>`_)
 
 range_sensor_broadcaster
 *************************
