@@ -160,3 +160,19 @@ test_pid_controller_external_measured_states:
 
     gains:
       joint1: {p: 1.0, i: 0.0, d: 0.0}
+
+test_pid_controller_external_measured_states_dual_interface:
+  ros__parameters:
+    dof_names:
+      - joint1
+      - joint2
+
+    command_interface: velocity
+
+    reference_and_state_interfaces: ["position", "velocity"]
+
+    use_external_measured_states: true
+
+    gains:
+      joint1: {p: 1.0, i: 0.0, d: 0.5, feedforward_gain: 0.0}
+      joint2: {p: 1.0, i: 0.0, d: 0.5, feedforward_gain: 0.0}
