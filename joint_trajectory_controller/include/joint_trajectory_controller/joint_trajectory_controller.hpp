@@ -207,6 +207,8 @@ protected:
   RealtimeGoalHandlePtr rt_active_goal_local_{nullptr};
   std::atomic<bool> rt_has_pending_goal_{false};
   std::atomic<bool> rt_cancel_requested_{false};
+  // whether a goal that passed goal_received_callback may still start; reset by on_deactivate
+  std::atomic<bool> goal_admitted_{false};
   rclcpp::TimerBase::SharedPtr goal_handle_timer_;
   rclcpp::Duration goal_handle_timer_period_ = rclcpp::Duration(50ms);
 

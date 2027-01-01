@@ -1279,6 +1279,9 @@ controller_interface::CallbackReturn JointTrajectoryController::on_deactivate(
   const rclcpp_lifecycle::State &)
 {
   auto logger = get_node()->get_logger();
+  // Before looking for the active goal: a goal that is just being accepted is either found below or
+  // aborted by goal_accepted_callback
+  goal_admitted_ = false;
   rt_cancel_requested_ = false;
   RealtimeGoalHandlePtr active_goal;
   rt_active_goal_.get([&](const auto goal) { active_goal = goal; });
@@ -1549,8 +1552,12 @@ rclcpp_action::GoalResponse JointTrajectoryController::goal_received_callback(
 {
   RCLCPP_INFO(get_node()->get_logger(), "Received new action goal");
 
-  // Precondition: Running controller
-  if (get_lifecycle_id() == lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
+  // Before the check below, so that a deactivation starting after it is noticed when the goal
+  // starts
+  goal_admitted_ = true;
+
+  // Precondition: Running controller. get_lifecycle_id() still says active during on_deactivate
+  if (get_lifecycle_state().id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
   {
     RCLCPP_ERROR(
       get_node()->get_logger(), "Can't accept new action goals. Controller is not running.");
@@ -1604,17 +1611,10 @@ void JointTrajectoryController::goal_accepted_callback(
   // mark a pending goal
   rt_has_pending_goal_ = true;
 
-  // Update new trajectory
-  {
-    preempt_active_goal();
-    auto traj_msg =
-      std::make_shared<trajectory_msgs::msg::JointTrajectory>(goal_handle->get_goal()->trajectory);
+  preempt_active_goal();
+  auto traj_msg =
+    std::make_shared<trajectory_msgs::msg::JointTrajectory>(goal_handle->get_goal()->trajectory);
 
-    add_new_trajectory_msg(traj_msg);
-    rt_is_holding_ = false;
-  }
-
-  // Update the active goal
   auto feedback = std::make_shared<FollowJTrajAction::Feedback>();
   feedback->joint_names = params_.joints;
   resize_joint_trajectory_point(feedback->actual, dof_);
@@ -1623,7 +1623,30 @@ void JointTrajectoryController::goal_accepted_callback(
   RealtimeGoalHandlePtr rt_goal =
     std::make_shared<RealtimeGoalHandle>(goal_handle, nullptr, feedback);
   rt_goal->execute();
-  rt_active_goal_.set([&](auto & goal) { goal = rt_goal; });
+
+  // Update new trajectory and the active goal, unless the controller was deactivated in the
+  // meantime
+  bool started = false;
+  rt_active_goal_.set(
+    [&](auto & goal)
+    {
+      if (goal_admitted_)
+      {
+        add_new_trajectory_msg(traj_msg);
+        rt_is_holding_ = false;
+        goal = rt_goal;
+        started = true;
+      }
+    });
+  if (!started)
+  {
+    rt_has_pending_goal_ = false;
+    auto action_res = std::make_shared<FollowJTrajAction::Result>();
+    action_res->set__error_code(FollowJTrajAction::Result::INVALID_GOAL);
+    action_res->set__error_string("Controller was deactivated while accepting the goal.");
+    goal_handle->abort(action_res);
+    return;
+  }
 
   // Update tolerances if specified in the goal
   auto logger = this->get_node()->get_logger();

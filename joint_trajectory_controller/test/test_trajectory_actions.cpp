@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <functional>
 #include <future>
 #include <memory>
@@ -26,6 +28,7 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "control_msgs/action/detail/follow_joint_trajectory__struct.hpp"
@@ -42,6 +45,7 @@
 #include "rclcpp_action/client_goal_handle.hpp"
 #include "rclcpp_action/create_client.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
+#include "rcutils/logging.h"
 #include "trajectory_msgs/msg/joint_trajectory.hpp"
 #include "trajectory_msgs/msg/joint_trajectory_point.hpp"
 
@@ -53,6 +57,40 @@ using std::placeholders::_2;
 using test_trajectory_controllers::TestableJointTrajectoryController;
 using test_trajectory_controllers::TrajectoryControllerTest;
 using trajectory_msgs::msg::JointTrajectoryPoint;
+
+// Calls a function once, from inside the log call whose message is the given text
+class LogHook
+{
+public:
+  LogHook(const std::string & text, std::function<void()> function)
+  {
+    text_ = text;
+    function_ = std::move(function);
+    previous_handler_ = rcutils_logging_get_output_handler();
+    rcutils_logging_set_output_handler(
+      [](
+        const rcutils_log_location_t * location, int severity, const char * name,
+        rcutils_time_point_value_t timestamp, const char * format, va_list * args)
+      {
+        va_list args_copy;
+        va_copy(args_copy, *args);
+        char message[256];
+        std::vsnprintf(message, sizeof(message), format, args_copy);
+        va_end(args_copy);
+        previous_handler_(location, severity, name, timestamp, format, args);
+        if (function_ && message == text_)
+        {
+          std::exchange(function_, nullptr)();
+        }
+      });
+  }
+  ~LogHook() { rcutils_logging_set_output_handler(previous_handler_); }
+
+private:
+  static inline std::string text_;
+  static inline std::function<void()> function_;
+  static inline rcutils_logging_output_handler_t previous_handler_;
+};
 
 class TestTrajectoryActions : public TrajectoryControllerTest
 {
@@ -210,6 +248,38 @@ protected:
     UpdateCycles(10);
     return goal_handle;
   }
+
+  GoalHandle::SharedPtr SendOnePointGoal()
+  {
+    if (update_time_.nanoseconds() == 0)
+    {
+      update_time_ = rclcpp::Clock(RCL_STEADY_TIME).now();
+    }
+    std::vector<JointTrajectoryPoint> points(1);
+    points[0].time_from_start = rclcpp::Duration::from_seconds(0.5);
+    points[0].positions = one_point_goal_;
+    // not async_get_result(): it throws if the result has already arrived
+    auto result = std::make_shared<std::promise<GoalHandle::WrappedResult>>();
+    one_point_result_ = result->get_future().share();
+    GoalOptions options;
+    options.result_callback = [result](const auto & wrapped) { result->set_value(wrapped); };
+    return sendActionGoal(points, 1.0, options).get();
+  }
+
+  // AssignInterfaces() appends, so the interfaces of the latest activation are the last ones
+  std::vector<double> GetCommandedPositions()
+  {
+    std::vector<double> positions;
+    for (size_t k = pos_cmd_interfaces_.size() - joint_names_.size();
+         k < pos_cmd_interfaces_.size(); ++k)
+    {
+      positions.push_back(pos_cmd_interfaces_[k]->get_optional().value());
+    }
+    return positions;
+  }
+
+  const std::vector<double> one_point_goal_{2.0, 3.0, 4.0};
+  std::shared_future<GoalHandle::WrappedResult> one_point_result_;
 
   rclcpp_action::Client<FollowJointTrajectoryMsg>::SharedPtr action_client_;
   rclcpp::Time update_time_{0, 0, RCL_STEADY_TIME};
@@ -2121,6 +2191,79 @@ INSTANTIATE_TEST_SUITE_P(
     std::make_tuple(
       std::vector<std::string>({"effort"}),
       std::vector<std::string>({"position", "velocity", "acceleration"}))));
+
+// A goal belongs to the activation that accepted it. It used to stay without a result while the
+// controller was inactive, and was then reported as reached although nothing had moved.
+TEST_F(TestTrajectoryActions, goal_accepted_during_deactivation_is_aborted)
+{
+  SetUpExecutor({rclcpp::Parameter("constraints.joint1.goal", 0.01)});
+  GoalHandle::SharedPtr goal_handle;
+  {
+    const LogHook hook("Accepted new action goal", [this]() { DeactivateTrajectoryController(); });
+    goal_handle = SendOnePointGoal();
+  }
+  ASSERT_TRUE(goal_handle);
+  const auto result = one_point_result_;
+  EXPECT_EQ(result.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+
+  AssignInterfaces();
+  ASSERT_TRUE(activate_succeeds(traj_controller_));
+  UpdateCycles(100);
+  EXPECT_EQ(GetCommandedPositions(), INITIAL_POS_JOINTS);
+  ASSERT_EQ(result.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+  EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::ABORTED);
+  EXPECT_EQ(result.get().result->error_code, FollowJointTrajectoryMsg::Result::INVALID_GOAL);
+
+  // the next goal is executed
+  goal_handle = SendOnePointGoal();
+  ASSERT_TRUE(goal_handle);
+  UpdateCycles(100);
+  EXPECT_EQ(GetCommandedPositions(), one_point_goal_);
+}
+
+TEST_F(TestTrajectoryActions, goal_accepted_during_restart_is_aborted)
+{
+  SetUpExecutor();
+  GoalHandle::SharedPtr goal_handle;
+  {
+    const LogHook hook(
+      "Accepted new action goal",
+      [this]()
+      {
+        DeactivateTrajectoryController();
+        AssignInterfaces();
+        EXPECT_TRUE(activate_succeeds(traj_controller_));
+      });
+    goal_handle = SendOnePointGoal();
+  }
+  ASSERT_TRUE(goal_handle);
+  const auto result = one_point_result_;
+  UpdateCycles(100);
+  EXPECT_EQ(GetCommandedPositions(), INITIAL_POS_JOINTS);
+  ASSERT_EQ(result.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+  EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::ABORTED);
+}
+
+TEST_F(TestTrajectoryActions, goal_sent_before_deactivation_has_ended_is_rejected)
+{
+  SetUpExecutor();
+  GoalHandle::SharedPtr goal_handle;
+  bool sent = false;
+  {
+    // on_deactivate can't read the command of the first joint, and says so
+    const std::scoped_lock lock(pos_cmd_interfaces_[0]->get_mutex());
+    const LogHook hook(
+      "Unable to retrieve joint position value",
+      [&]()
+      {
+        goal_handle = SendOnePointGoal();
+        sent = true;
+      });
+    DeactivateTrajectoryController();
+  }
+  EXPECT_TRUE(sent);
+  EXPECT_FALSE(goal_handle);
+}
 
 TEST_P(TestTrajectoryActionsTestScalingFactor, test_scaling_execution_time_succeeds)
 {
