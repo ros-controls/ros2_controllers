@@ -713,6 +713,8 @@ controller_interface::return_type SteeringControllersLibrary::update_and_write_c
   last_angular_velocity_ = angular_command;
 
   // Odometry must be updated before get_commands(), which uses the steering feedback it stores.
+  // A missing sample or a pose reset must not release a spin using the previous steering angle.
+  odometry_.invalidate_spin_steering_feedback();
   // check if odometry set was requested by non-RT thread
   if (set_odom_requested_.load())
   {

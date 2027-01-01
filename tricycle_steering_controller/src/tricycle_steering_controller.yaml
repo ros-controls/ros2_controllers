@@ -1,4 +1,16 @@
 tricycle_steering_controller:
+  spin_steering_tolerance:
+    {
+      type: double,
+      default_value: 0.01,
+      description: "Maximum steering error in radians for enabling traction during a closed-loop, single-traction spin. Must be nonnegative and less than pi/2.",
+      read_only: true,
+      validation: {
+        gt_eq<>: [0.0],
+        lt<>: [1.5707963267948966]
+      }
+    }
+
   traction_track_width:
     {
       type: double,

@@ -36,6 +36,7 @@ controller_interface::CallbackReturn TricycleSteeringController::configure_odome
 
   odometry_.set_wheel_params(traction_wheels_radius, wheelbase, traction_track_width);
   odometry_.set_odometry_type(steering_kinematics::TRICYCLE_CONFIG);
+  odometry_.set_spin_steering_tolerance(tricycle_params_.spin_steering_tolerance);
 
   RCLCPP_INFO(get_node()->get_logger(), "tricycle odom configure successful");
   return controller_interface::CallbackReturn::SUCCESS;

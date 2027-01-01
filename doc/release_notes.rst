@@ -107,6 +107,7 @@ tricycle_controller
 tricycle_steering_controller
 *****************************
 * Added drop-in replacement for tricycle_controller (single-drive tricycle). (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
+* During a closed-loop spin with a single traction wheel, traction is held at zero until the steering error is within ``spin_steering_tolerance`` (default 0.01 rad).
 
 position_controllers, velocity_controllers, effort_controllers
 **************************************************************

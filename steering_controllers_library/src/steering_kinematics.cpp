@@ -31,6 +31,7 @@ SteeringKinematics::SteeringKinematics(size_t velocity_rolling_window_size)
 : timestamp_(0.0),
   x_(0.0),
   y_(0.0),
+  steer_pos_(0.0),
   heading_(0.0),
   linear_(0.0),
   angular_(0.0),
@@ -126,6 +127,7 @@ bool SteeringKinematics::update_from_velocity(
   const double traction_wheel_vel, const double steer_pos, const double dt)
 {
   steer_pos_ = steer_pos;
+  spin_steering_feedback_valid_ = std::isfinite(steer_pos);
   double linear_velocity = traction_wheel_vel * wheel_radius_;
   if (config_type_ == TRICYCLE_CONFIG && get_tricycle_nr_traction_wheels() == 1)
   {
@@ -251,6 +253,17 @@ std::tuple<std::vector<double>, std::vector<double>> SteeringKinematics::get_com
   {
     // turning on the spot
     phi = omega_bz > 0 ? M_PI_2 : -M_PI_2;
+    if (!open_loop && spin_steering_tolerance_)
+    {
+      const double tolerance = *spin_steering_tolerance_;
+      // Use the measured angle before clamping so an overshoot also holds traction.
+      if (
+        !spin_steering_feedback_valid_ || steer_pos_ < phi - tolerance ||
+        steer_pos_ > phi + tolerance)
+      {
+        return {{0.0}, {phi}};
+      }
+    }
   }
   else
   {
