@@ -375,8 +375,8 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
 
   tf_odom_state_msg_.transforms.resize(1);
   tf_odom_state_msg_.transforms[0].header.stamp = get_node()->now();
-  tf_odom_state_msg_.transforms[0].header.frame_id = params_.odom_frame_id;
-  tf_odom_state_msg_.transforms[0].child_frame_id = params_.base_frame_id;
+  tf_odom_state_msg_.transforms[0].header.frame_id = odom_frame_id;
+  tf_odom_state_msg_.transforms[0].child_frame_id = base_frame_id;
   tf_odom_state_msg_.transforms[0].transform.translation.z = 0.0;
 
   try
@@ -414,7 +414,7 @@ controller_interface::CallbackReturn SteeringControllersLibrary::on_configure(
   }
 
   controller_state_msg_.header.stamp = get_node()->now();
-  controller_state_msg_.header.frame_id = params_.odom_frame_id;
+  controller_state_msg_.header.frame_id = odom_frame_id;
   RCLCPP_INFO(get_node()->get_logger(), "configure successful");
   return controller_interface::CallbackReturn::SUCCESS;
 }
