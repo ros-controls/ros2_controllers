@@ -297,6 +297,10 @@ controller_interface::return_type JointTrajectoryController::update(
       });
   }
 
+  // Read before the new message: a trajectory received later in this cycle resets rt_is_holding_,
+  // although the old one is still being sampled
+  const bool was_holding = rt_is_holding_;
+
   // Check if a new trajectory message has been received from Non-RT threads
   const auto current_trajectory_msg = current_trajectory_->get_trajectory_msg();
   std::shared_ptr<trajectory_msgs::msg::JointTrajectory> new_external_msg = current_trajectory_msg;
@@ -444,8 +448,8 @@ controller_interface::return_type JointTrajectoryController::update(
       // and would let an active goal succeed outside its tolerances
       // A pending goal has already reset rt_is_holding_, but its trajectory is not active yet:
       // don't replace it because the previous trajectory ended long ago
-      const bool cmd_timed_out = !before_last_point && !rt_is_holding_ && cmd_timeout_ > 0.0 &&
-                                 time_difference > cmd_timeout_ &&
+      const bool cmd_timed_out = !before_last_point && !was_holding && !rt_is_holding_ &&
+                                 cmd_timeout_ > 0.0 && time_difference > cmd_timeout_ &&
                                  (rt_active_goal_local_ || !rt_has_pending_goal_);
       if (cmd_timed_out)
       {

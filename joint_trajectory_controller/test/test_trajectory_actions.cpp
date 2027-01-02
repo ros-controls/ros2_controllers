@@ -1543,6 +1543,34 @@ TEST_F(TestTrajectoryActions, cmd_timeout_does_not_drop_goal_accepted_while_hold
   expectCommandPoint(point.positions);
 }
 
+TEST_F(TestTrajectoryActions, cmd_timeout_does_not_drop_topic_command_received_while_holding)
+{
+  SetUpExecutor(
+    {rclcpp::Parameter("constraints.goal_time", 0.001), rclcpp::Parameter("cmd_timeout", 0.005)});
+  // update() runs without pause in its own thread, so some commands arrive during an update cycle
+  SetUpControllerHardware();
+
+  const builtin_interfaces::msg::Duration time_from_start{rclcpp::Duration::from_seconds(0.002)};
+  // not every command hits the critical section of update(), so send several ones
+  for (size_t i = 1; i <= 20; ++i)
+  {
+    const double target = 2.0 + 0.1 * static_cast<double>(i);
+    publish(time_from_start, {{target, target, target}}, rclcpp::Time());
+
+    bool reached = false;
+    for (size_t k = 0; k < 200 && !reached; ++k)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      // empty if update() is writing the command at the same time
+      const auto command = pos_cmd_interfaces_[0]->get_optional();
+      reached = command.has_value() && std::abs(command.value() - target) < COMMON_THRESHOLD;
+    }
+    ASSERT_TRUE(reached) << "command " << i << " was not executed";
+    // let cmd_timeout expire, so that the controller is holding position again
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+  }
+}
+
 TEST_P(TestTrajectoryActionsTestParameterized, test_no_time_from_start_state_tolerance_fail)
 {
   // set joint tolerance parameters
