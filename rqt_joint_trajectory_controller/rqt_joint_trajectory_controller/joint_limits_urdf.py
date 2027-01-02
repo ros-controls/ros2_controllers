@@ -101,7 +101,8 @@ def parse_joint_limits(
     -------
     dict
         Maps joint name to a dict with keys:
-        min_position, max_position, has_position_limits, max_velocity.
+        min_position, max_position, has_position_limits, controllable, max_velocity.
+        min_position and max_position are None for unbounded continuous joints.
 
     """
     use_small = use_smallest_joint_limits
@@ -137,6 +138,7 @@ def parse_joint_limits(
                     "min_position": -2 * pi,
                     "max_position": 2 * pi,
                     "has_position_limits": False,
+                    "controllable": False,
                     "max_velocity": 1.0,
                 }
                 continue
@@ -149,15 +151,15 @@ def parse_joint_limits(
 
         # urdf_parser_py defaults lower/upper to 0.0 when the attributes are
         # absent in the URDF. We treat min >= max as "limits missing" and
-        # either fall back to -pi..pi for continuous joints or raise for
+        # either leave them unbounded (None) for continuous joints or raise for
         # revolute joints where valid bounds are required.
         minval = joint.limit.lower
         maxval = joint.limit.upper
 
         if minval >= maxval:
             if joint.type == "continuous":
-                minval = -pi
-                maxval = pi
+                minval = None
+                maxval = None
             elif name in joints_names and allow_incomplete_joints:
                 if logger is not None:
                     logger.warning(
@@ -172,6 +174,7 @@ def parse_joint_limits(
                     "min_position": -2 * pi,
                     "max_position": 2 * pi,
                     "has_position_limits": False,
+                    "controllable": False,
                     "max_velocity": 1.0,
                 }
                 continue
@@ -193,9 +196,11 @@ def parse_joint_limits(
         # Optionally narrow the range with safety_controller soft limits
         if use_small and joint.safety_controller is not None:
             if joint.safety_controller.soft_lower_limit is not None:
-                minval = max(minval, joint.safety_controller.soft_lower_limit)
+                soft_low = joint.safety_controller.soft_lower_limit
+                minval = soft_low if minval is None else max(minval, soft_low)
             if joint.safety_controller.soft_upper_limit is not None:
-                maxval = min(maxval, joint.safety_controller.soft_upper_limit)
+                soft_high = joint.safety_controller.soft_upper_limit
+                maxval = soft_high if maxval is None else min(maxval, soft_high)
 
         # Mimic joints follow another joint and go into dependent_joints
         if use_mimic and joint.mimic is not None:
@@ -210,7 +215,8 @@ def parse_joint_limits(
         free_joints[name] = {
             "min_position": minval,
             "max_position": maxval,
-            "has_position_limits": True,
+            "has_position_limits": minval is not None and maxval is not None,
+            "controllable": True,
             "max_velocity": maxvel,
         }
 

@@ -34,7 +34,6 @@ from .joint_limits_urdf import get_joint_limits, subscribe_to_robot_description
 from .update_combo import update_combo
 
 # TODO:
-# - Better UI support for continuous joints (see DoubleEditor TODO)
 # - If URDF is reloaded, allow to reset the whole plugin?
 # - Allow to configure:
 #   - URDF location
@@ -362,8 +361,9 @@ class JointTrajectoryController(Plugin):
 
         # Enable/disable joint displays (joints without URDF limits stay grayed-out)
         for name, joint_widget in zip(self._joint_names, self._joint_widgets()):
-            has_limits = self._robot_joint_limits[name].get("has_position_limits", True)
-            joint_widget.setEnabled(val and has_limits)
+            limits = self._robot_joint_limits[name]
+            controllable = limits.get("controllable", limits.get("has_position_limits", True))
+            joint_widget.setEnabled(val and controllable)
 
         # Enable/disable speed scaling
         self._speed_scaling_widget.setEnabled(val)
@@ -539,7 +539,9 @@ class JointTrajectoryController(Plugin):
         w = self._widget
         tab_order = [w.cm_combo, w.jtc_combo, w.enable_button, w.joint_group_scroll]
         for joint_widget in self._joint_widgets():
-            tab_order.extend((joint_widget.slider, joint_widget.spin_box))
+            if not joint_widget.slider.isHidden():
+                tab_order.append(joint_widget.slider)
+            tab_order.append(joint_widget.spin_box)
         tab_order.extend((self._speed_scaling_widget.slider, self._speed_scaling_widget.spin_box))
         for first, second in zip(tab_order, tab_order[1:]):
             QWidget.setTabOrder(first, second)

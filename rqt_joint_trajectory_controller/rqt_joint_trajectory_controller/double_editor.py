@@ -14,6 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import math
 import os
 from ament_index_python.packages import get_package_share_directory
 
@@ -24,11 +25,7 @@ from python_qt_binding.QtWidgets import QWidget
 
 class DoubleEditor(QWidget):
     # TODO:
-    # - Actually make bounds optional
-    #
     # - Support wrapping mode
-    #
-    # - Support unspecified (+-Inf) lower and upper bounds (both, or one)
     #
     # - Allow to specify the step and page increment sizes
     #   (right-click context menu?)
@@ -49,16 +46,19 @@ class DoubleEditor(QWidget):
 
     valueChanged = Signal(float)
     _ui_file = None
+    _default_step = 0.1
 
-    def __init__(self, min_val, max_val):
+    def __init__(self, min_val=None, max_val=None):
         super().__init__()
 
         # Preconditions
-        assert min_val < max_val
+        if min_val is not None and max_val is not None:
+            assert min_val < max_val
 
         # Cache values
         self._min_val = min_val
         self._max_val = max_val
+        self._bounded = min_val is not None and max_val is not None
 
         # Load editor UI
         if DoubleEditor._ui_file is None:
@@ -70,14 +70,22 @@ class DoubleEditor(QWidget):
         loadUi(DoubleEditor._ui_file, self)
 
         # Setup widget ranges and slider scale factor
-        self.slider.setRange(0, 100)
-        self.slider.setSingleStep(1)
-        self._scale = (max_val - min_val) / (self.slider.maximum() - self.slider.minimum())
-        self.spin_box.setRange(min_val, max_val)
-        self.spin_box.setSingleStep(self._scale)
+        if self._bounded:
+            self.slider.setRange(0, 100)
+            self.slider.setSingleStep(1)
+            self._scale = (max_val - min_val) / (self.slider.maximum() - self.slider.minimum())
+            self.spin_box.setRange(min_val, max_val)
+            self.spin_box.setSingleStep(self._scale)
+            self.slider.valueChanged.connect(self._on_slider_changed)
+        else:
+            self.slider.hide()
+            self._scale = None
+            self.spin_box.setRange(
+                -math.inf if min_val is None else min_val,
+                math.inf if max_val is None else max_val,
+            )
+            self.spin_box.setSingleStep(self._default_step)
 
-        # Couple slider and spin box together
-        self.slider.valueChanged.connect(self._on_slider_changed)
         self.spin_box.valueChanged.connect(self._on_spinbox_changed)
 
         # Ensure initial sync of slider and spin box
@@ -98,9 +106,10 @@ class DoubleEditor(QWidget):
 
     def _on_spinbox_changed(self):
         val = self.spin_box.value()
-        self.slider.blockSignals(True)  # Prevents updating the command twice
-        self.slider.setValue(self._val_to_slider(val))
-        self.slider.blockSignals(False)
+        if self._bounded:
+            self.slider.blockSignals(True)  # Prevents updating the command twice
+            self.slider.setValue(self._val_to_slider(val))
+            self.slider.blockSignals(False)
         self.valueChanged.emit(val)
 
     def setValue(self, val):

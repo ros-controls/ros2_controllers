@@ -20,12 +20,14 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+import rclpy.duration
 from python_qt_binding import loadUi
 from python_qt_binding.QtCore import QEvent, QObject, Qt
 from python_qt_binding.QtWidgets import QApplication, QFormLayout, QWidget
 
 from rqt_joint_trajectory_controller import double_editor as double_editor_module
 from rqt_joint_trajectory_controller import joint_trajectory_controller as jtc_module
+from rqt_joint_trajectory_controller.joint_limits_urdf import parse_joint_limits
 
 JointTrajectoryController = jtc_module.JointTrajectoryController
 
@@ -357,7 +359,9 @@ def _tab_focus_chain(start):
     return [
         w
         for w in chain
-        if (w.focusPolicy() & Qt.FocusPolicy.TabFocus) and w.objectName() != "qt_spinbox_lineedit"
+        if (w.focusPolicy() & Qt.FocusPolicy.TabFocus)
+        and not w.isHidden()
+        and w.objectName() != "qt_spinbox_lineedit"
     ]
 
 
@@ -461,3 +465,272 @@ def test_tab_order_follows_top_to_bottom_layout(qt_app, monkeypatch):
     ]
 
     widget.deleteLater()
+
+
+def test_continuous_joint_beyond_pi_is_not_clamped_on_enable(qt_app, monkeypatch):
+    pkg_dir = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(double_editor_module.DoubleEditor, "_ui_file", None)
+    monkeypatch.setattr(
+        double_editor_module, "get_package_share_directory", lambda _: str(pkg_dir)
+    )
+    monkeypatch.setattr(jtc_module.rclpy, "ok", lambda: True)
+
+    urdf = (
+        '<robot name="test_robot">'
+        '<link name="base"/>'
+        '<link name="wheel"/>'
+        '<joint name="wheel_joint" type="continuous">'
+        '<parent link="base"/>'
+        '<child link="wheel"/>'
+        '<limit velocity="5.0" effort="10.0"/>'
+        "</joint>"
+        "</robot>"
+    )
+    limits = parse_joint_limits(urdf, ["wheel_joint"], allow_incomplete_joints=True)
+
+    cmd_pub = Mock()
+    node = Mock()
+    node.create_publisher.return_value = cmd_pub
+    jtc = SimpleNamespace(
+        name="wheel_controller",
+        required_state_interfaces=["wheel_joint/position"],
+    )
+    joint_group = QWidget()
+    joint_group.setLayout(QFormLayout())
+    plugin = SimpleNamespace(
+        _running_jtc=[jtc],
+        _jtc_name="wheel_controller",
+        _cm_ns="/controller_manager",
+        _joint_pos={},
+        _joint_names=[],
+        _joint_editors=[],
+        _robot_joint_limits=limits,
+        _widget=SimpleNamespace(joint_group=joint_group, enable_button=Mock()),
+        _node=node,
+        _cmd_pub=None,
+        _state_sub=None,
+        _speed_scaling_widget=Mock(),
+        _speed_scale=0.5,
+        _min_traj_dur=0.5,
+        _update_act_pos_timer=Mock(),
+        _update_cmd_timer=Mock(),
+        _update_tab_order=Mock(),
+        _state_cb=Mock(),
+        _on_joint_state_change=Mock(),
+        jointStateChanged=Mock(),
+    )
+    plugin._joint_widgets = lambda: JointTrajectoryController._joint_widgets(plugin)
+    plugin._update_single_cmd_cb = lambda val, name: (
+        JointTrajectoryController._update_single_cmd_cb(plugin, val, name)
+    )
+    plugin._on_jtc_enabled = lambda val: JointTrajectoryController._on_jtc_enabled(plugin, val)
+
+    try:
+        JointTrajectoryController._load_jtc(plugin)
+        (wheel_widget,) = JointTrajectoryController._joint_widgets(plugin)
+
+        plugin._joint_pos["wheel_joint"]["position"] = 5.0
+        JointTrajectoryController._update_joint_widgets(plugin)
+
+        JointTrajectoryController._on_jtc_enabled(plugin, True)
+        JointTrajectoryController._update_cmd_cb(plugin)
+
+        cmd_pub.publish.assert_called_once()
+        traj = cmd_pub.publish.call_args.args[0]
+        assert list(traj.points[0].positions) == [pytest.approx(5.0)]
+        assert wheel_widget.value() == pytest.approx(5.0)
+        assert wheel_widget.slider.isHidden()
+        assert wheel_widget.isEnabled()
+        assert rclpy.duration.Duration.from_msg(traj.points[0].time_from_start).nanoseconds > 0
+    finally:
+        joint_group.deleteLater()
+
+
+def test_double_editor_unbounded_and_one_sided_bounds(qt_app, monkeypatch):
+    pkg_dir = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(double_editor_module.DoubleEditor, "_ui_file", None)
+    monkeypatch.setattr(
+        double_editor_module, "get_package_share_directory", lambda _: str(pkg_dir)
+    )
+
+    unbounded = double_editor_module.DoubleEditor()
+    upper_only = double_editor_module.DoubleEditor(None, 2.0)
+    lower_only = double_editor_module.DoubleEditor(-2.0, None)
+    try:
+        emitted = []
+        unbounded.valueChanged.connect(emitted.append)
+        assert unbounded.slider.isHidden()
+        unbounded.setValue(5.0)
+        assert unbounded.value() == pytest.approx(5.0)
+        assert emitted[-1] == pytest.approx(5.0)
+        unbounded.spin_box.stepUp()
+        assert unbounded.value() == pytest.approx(5.1)
+        unbounded.setValue(-100.0)
+        assert unbounded.value() == pytest.approx(-100.0)
+        unbounded.spin_box.stepDown()
+        assert unbounded.value() == pytest.approx(-100.1)
+
+        assert upper_only.slider.isHidden()
+        upper_only.setValue(5.0)
+        assert upper_only.value() == pytest.approx(2.0)
+        upper_only.setValue(-50.0)
+        assert upper_only.value() == pytest.approx(-50.0)
+
+        assert lower_only.slider.isHidden()
+        lower_only.setValue(-5.0)
+        assert lower_only.value() == pytest.approx(-2.0)
+        lower_only.setValue(50.0)
+        assert lower_only.value() == pytest.approx(50.0)
+    finally:
+        unbounded.deleteLater()
+        upper_only.deleteLater()
+        lower_only.deleteLater()
+
+
+def test_tab_order_skips_hidden_slider_for_continuous_joint(qt_app, monkeypatch):
+    pkg_dir = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(double_editor_module.DoubleEditor, "_ui_file", None)
+    monkeypatch.setattr(
+        double_editor_module, "get_package_share_directory", lambda _: str(pkg_dir)
+    )
+
+    widget = QWidget()
+    try:
+        loadUi(str(pkg_dir / "resource" / "joint_trajectory_controller.ui"), widget)
+        speed = double_editor_module.DoubleEditor(1.0, 100.0)
+        widget.speed_scaling_layout.addWidget(speed)
+
+        jtc = SimpleNamespace(
+            name="mixed_controller",
+            required_state_interfaces=["arm_joint/position", "wheel_joint/position"],
+        )
+        plugin = SimpleNamespace(
+            _widget=widget,
+            _speed_scaling_widget=speed,
+            _cm_ns="/controller_manager",
+            _joint_pos={},
+            _joint_names=[],
+            _joint_editors=[],
+            _running_jtc=[jtc],
+            _jtc_name="mixed_controller",
+            _robot_joint_limits={
+                "arm_joint": {
+                    "min_position": -1.0,
+                    "max_position": 1.0,
+                    "has_position_limits": True,
+                    "controllable": True,
+                },
+                "wheel_joint": {
+                    "min_position": None,
+                    "max_position": None,
+                    "has_position_limits": False,
+                    "controllable": True,
+                },
+            },
+            _node=Mock(),
+            _on_jtc_enabled=Mock(),
+            _state_cb=Mock(),
+            _update_single_cmd_cb=Mock(),
+            _on_joint_state_change=Mock(),
+            _unregister_state_sub=Mock(),
+            _unregister_cmd_pub=Mock(),
+            jointStateChanged=Mock(),
+        )
+        plugin._joint_widgets = lambda: JointTrajectoryController._joint_widgets(plugin)
+        plugin._update_tab_order = lambda: JointTrajectoryController._update_tab_order(plugin)
+
+        JointTrajectoryController._unload_jtc(plugin)
+        JointTrajectoryController._load_jtc(plugin)
+        arm_widget, wheel_widget = JointTrajectoryController._joint_widgets(plugin)
+
+        assert not arm_widget.slider.isHidden()
+        assert wheel_widget.slider.isHidden()
+        assert _tab_focus_chain(widget.cm_combo) == [
+            widget.cm_combo,
+            widget.jtc_combo,
+            widget.enable_button,
+            widget.joint_group_scroll,
+            arm_widget.slider,
+            arm_widget.spin_box,
+            wheel_widget.spin_box,
+            speed.slider,
+            speed.spin_box,
+        ]
+    finally:
+        widget.deleteLater()
+
+
+def test_on_jtc_enabled_enables_continuous_but_keeps_incomplete_disabled(qt_app, monkeypatch):
+    pkg_dir = Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(double_editor_module.DoubleEditor, "_ui_file", None)
+    monkeypatch.setattr(
+        double_editor_module, "get_package_share_directory", lambda _: str(pkg_dir)
+    )
+
+    urdf = (
+        '<robot name="test_robot">'
+        '<link name="base"/>'
+        '<link name="arm"/>'
+        '<link name="wheel"/>'
+        '<link name="broken"/>'
+        '<joint name="arm_joint" type="revolute">'
+        '<parent link="base"/><child link="arm"/>'
+        '<limit lower="-1.0" upper="1.0" velocity="2.0" effort="5.0"/>'
+        "</joint>"
+        '<joint name="wheel_joint" type="continuous">'
+        '<parent link="base"/><child link="wheel"/>'
+        '<limit velocity="5.0" effort="10.0"/>'
+        "</joint>"
+        '<joint name="broken_joint" type="revolute">'
+        '<parent link="base"/><child link="broken"/>'
+        '<limit velocity="1.0" effort="5.0"/>'
+        "</joint>"
+        "</robot>"
+    )
+    limits = parse_joint_limits(
+        urdf, ["arm_joint", "wheel_joint", "broken_joint"], allow_incomplete_joints=True
+    )
+
+    jtc = SimpleNamespace(
+        name="mixed_controller",
+        required_state_interfaces=[
+            "arm_joint/position",
+            "wheel_joint/position",
+            "broken_joint/position",
+        ],
+    )
+    joint_group = QWidget()
+    joint_group.setLayout(QFormLayout())
+    plugin = SimpleNamespace(
+        _running_jtc=[jtc],
+        _jtc_name="mixed_controller",
+        _cm_ns="/controller_manager",
+        _joint_pos={},
+        _joint_names=[],
+        _joint_editors=[],
+        _robot_joint_limits=limits,
+        _widget=SimpleNamespace(joint_group=joint_group, enable_button=Mock()),
+        _node=Mock(),
+        _speed_scaling_widget=Mock(),
+        _update_act_pos_timer=Mock(),
+        _update_cmd_timer=Mock(),
+        _update_tab_order=Mock(),
+        _state_cb=Mock(),
+        _update_single_cmd_cb=Mock(),
+        _on_joint_state_change=Mock(),
+        jointStateChanged=Mock(),
+    )
+    plugin._joint_widgets = lambda: JointTrajectoryController._joint_widgets(plugin)
+    plugin._on_jtc_enabled = lambda val: JointTrajectoryController._on_jtc_enabled(plugin, val)
+
+    try:
+        JointTrajectoryController._load_jtc(plugin)
+        arm_widget, wheel_widget, broken_widget = JointTrajectoryController._joint_widgets(plugin)
+
+        JointTrajectoryController._on_jtc_enabled(plugin, True)
+
+        assert arm_widget.isEnabled()
+        assert wheel_widget.isEnabled()
+        assert not broken_widget.isEnabled()
+    finally:
+        joint_group.deleteLater()
