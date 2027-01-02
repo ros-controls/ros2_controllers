@@ -37,6 +37,7 @@ diff_drive_controller
 * Set odometry service added to be used at runtime. (`#2096 <https://github.com/ros-controls/ros2_controllers/pull/2096>`_).
 * Removed deprecated parameter ``publish_rate`` and associated rate-limiting logic. (`#2259 <https://github.com/ros-controls/ros2_controllers/pull/2259>`_).
 * On deactivation, setting the wheel commands to ``0.0`` is retried until the command interfaces are free. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
+* Robots will now stop at the expected time even when commands arrive with future timestamps. A warning is also logged when this happens. (`#2953 <https://github.com/ros-controls/ros2_controllers/pull/2953>`_).
 
 mecanum_drive_controller
 *****************************
@@ -44,6 +45,7 @@ mecanum_drive_controller
 * Now any tilde ("~") character in ``tf_frame_prefix`` is substituted with node namespace. (`#2063 <https://github.com/ros-controls/ros2_controllers/pull/2063>`_).
 * Set odometry service added to be used at runtime. (`#2110 <https://github.com/ros-controls/ros2_controllers/pull/2110>`_).
 * On deactivation, setting the wheel commands to ``0.0`` is retried until the command interfaces are free. A failed write to one wheel no longer skips the remaining wheels. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
+* Robots will now stop at the expected time even when commands arrive with future timestamps. A warning is also logged when this happens. (`#2953 <https://github.com/ros-controls/ros2_controllers/pull/2953>`_).
 
 joint_state_broadcaster
 ************************
@@ -62,6 +64,7 @@ omni_wheel_drive_controller
 * Now any tilde ("~") character in ``tf_frame_prefix`` is substituted with node namespace. (`#2073 <https://github.com/ros-controls/ros2_controllers/pull/2073>`_).
 * Set odometry service added to be used at runtime. (`#2148 <https://github.com/ros-controls/ros2_controllers/pull/2148>`_).
 * A failed write to one wheel command interface is logged correctly now. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
+* Robots will now stop at the expected time even when commands arrive with future timestamps. A warning is also logged when this happens. (`#2953 <https://github.com/ros-controls/ros2_controllers/pull/2953>`_).
 
 joint_trajectory_controller
 ***************************
@@ -94,6 +97,7 @@ steering_controllers_library
 * On deactivation, traction commands are set to ``0.0`` instead of ``NaN``, and steering commands keep their last value instead of being set to ``NaN``. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 * Without a valid reference, ``update()`` no longer blocks until the traction command interfaces are free, but retries in the next cycle. A failed write to one joint no longer skips the remaining joints. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
 * Kinematics for single-drive tricycle added. (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
+* Robots will now stop at the expected time even when commands arrive with future timestamps. A warning is also logged when this happens. (`#2953 <https://github.com/ros-controls/ros2_controllers/pull/2953>`_).
 
 magnetometer_broadcaster
 ************************
@@ -103,6 +107,7 @@ tricycle_controller
 *****************************
 * Deprecated in favor of the new tricycle_steering_controller. (`#1695 <https://github.com/ros-controls/ros2_controllers/pull/1695>`_).
 * On deactivation, the steering command keeps its last value instead of being set to ``0.0``. (`#2468 <https://github.com/ros-controls/ros2_controllers/pull/2468>`_).
+* Robots will now stop at the expected time even when commands arrive with future timestamps. A warning is also logged when this happens. (`#2953 <https://github.com/ros-controls/ros2_controllers/pull/2953>`_).
 
 tricycle_steering_controller
 *****************************

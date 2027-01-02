@@ -577,6 +577,42 @@ TEST_F(TestTricycleController, command_with_zero_timestamp_gets_current_time)
   EXPECT_EQ(command->twist.angular.z, 0.5);
 }
 
+// Regression test for https://github.com/ros-controls/ros2_controllers/issues/2810
+// The timeout must count from the arrival of a command that is stamped in the future.
+TEST_F(TestTricycleController, command_with_future_timestamp_times_out_after_arrival)
+{
+  ASSERT_EQ(
+    InitController(
+      traction_joint_name, steering_joint_name,
+      {rclcpp::Parameter("wheel_radius", 1.0), rclcpp::Parameter("cmd_vel_timeout", 500)}),
+    controller_interface::return_type::OK);
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+  ASSERT_EQ(State::PRIMARY_STATE_INACTIVE, controller_->configure().id());
+  assignResources();
+  ASSERT_EQ(State::PRIMARY_STATE_ACTIVE, controller_->get_node()->activate().id());
+
+  const rclcpp::Duration future_offset = rclcpp::Duration::from_seconds(5.0);
+  const rclcpp::Time before_arrival = controller_->get_node()->now();
+  publish(1.0, 0.0, before_arrival + future_offset);
+  controller_->wait_for_twist(executor);
+  const rclcpp::Time after_arrival = controller_->get_node()->now();
+
+  ASSERT_EQ(
+    controller_->update(before_arrival, rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(1.0, traction_joint_vel_cmd_->get_optional().value())
+    << "A command stamped in the future should still be accepted";
+
+  ASSERT_EQ(
+    controller_->update(
+      after_arrival + rclcpp::Duration::from_seconds(0.51), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(0.0, traction_joint_vel_cmd_->get_optional().value())
+    << "The wheel should halt once cmd_vel_timeout has elapsed since the command arrived";
+}
+
 TEST_F(TestTricycleController, odometry_reset_service)
 {
   // 0. correctly initialize and activate the controller

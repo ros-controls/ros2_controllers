@@ -1423,6 +1423,63 @@ TEST_F(TestDiffDriveController, zero_cmd_vel_timeout_disables_timeout)
   executor.cancel();
 }
 
+// Regression test for https://github.com/ros-controls/ros2_controllers/issues/2810
+// The timeout must count from the arrival of a command that is stamped in the future.
+TEST_F(TestDiffDriveController, command_with_future_timestamp_times_out_after_arrival)
+{
+  const double cmd_vel_timeout = 0.5;
+  ASSERT_EQ(
+    InitController(
+      left_wheel_names, right_wheel_names,
+      {rclcpp::Parameter("wheel_separation", 0.4), rclcpp::Parameter("wheel_radius", 1.0),
+       rclcpp::Parameter("cmd_vel_timeout", cmd_vel_timeout)}),
+    controller_interface::return_type::OK);
+  // choose radius = 1 so that the command values (rev/s) are the same as the linear velocity (m/s)
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+
+  ASSERT_TRUE(controller_->set_chained_mode(false));
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+
+  assignResourcesPosFeedback();
+
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  waitForSetup(executor);
+
+  const double linear = 1.0;
+  const rclcpp::Duration future_offset = rclcpp::Duration::from_seconds(5.0);
+  const rclcpp::Time before_arrival = pub_node->get_clock()->now();
+  publish_timestamped(linear, 0.0, before_arrival + future_offset);
+  controller_->wait_for_twist(executor);
+  const rclcpp::Time after_arrival = pub_node->get_clock()->now();
+
+  ASSERT_EQ(
+    controller_->update(before_arrival, rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(linear, left_wheel_vel_cmd_->get_optional().value())
+    << "A command stamped in the future should still be accepted";
+  EXPECT_EQ(linear, right_wheel_vel_cmd_->get_optional().value())
+    << "A command stamped in the future should still be accepted";
+
+  ASSERT_EQ(
+    controller_->update(
+      after_arrival + rclcpp::Duration::from_seconds(cmd_vel_timeout + 0.01),
+      rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(0.0, left_wheel_vel_cmd_->get_optional().value())
+    << "Wheels should halt once cmd_vel_timeout has elapsed since the command arrived";
+  EXPECT_EQ(0.0, right_wheel_vel_cmd_->get_optional().value())
+    << "Wheels should halt once cmd_vel_timeout has elapsed since the command arrived";
+
+  // Deactivate and cleanup
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  executor.cancel();
+}
+
 TEST_F(TestDiffDriveController, odometry_set_service)
 {
   // 0. Initialize and activate the controller

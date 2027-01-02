@@ -423,15 +423,25 @@ void SteeringControllersLibrary::reference_callback(
   const std::shared_ptr<const ControllerTwistReferenceMsg> msg)
 {
   // if no timestamp provided use current time for command timestamp
+  const rclcpp::Time now = get_node()->now();
   rclcpp::Time stamp = msg->header.stamp;
   if (msg->header.stamp.sec == 0 && msg->header.stamp.nanosec == 0u)
   {
     RCLCPP_WARN(
       get_node()->get_logger(),
       "Timestamp in header is missing, using current time as command timestamp.");
-    stamp = get_node()->now();
+    stamp = now;
   }
-  const auto age_of_last_command = get_node()->now() - stamp;
+
+  if (stamp > now)
+  {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 1000,
+      "Received reference with a timestamp in the future, using the current time instead");
+    stamp = now;
+  }
+
+  const auto age_of_last_command = now - stamp;
   const auto ref_timeout = rclcpp::Duration::from_nanoseconds(ref_timeout_ns_.load());
 
   if (ref_timeout == rclcpp::Duration::from_seconds(0) || age_of_last_command <= ref_timeout)

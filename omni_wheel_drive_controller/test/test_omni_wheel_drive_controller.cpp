@@ -742,6 +742,62 @@ TEST_F(OmniWheelDriveControllerTest, zero_cmd_vel_timeout_disables_timeout)
   executor.cancel();
 }
 
+// Regression test for https://github.com/ros-controls/ros2_controllers/issues/2810
+// The timeout must count from the arrival of a command that is stamped in the future.
+TEST_F(OmniWheelDriveControllerTest, command_with_future_timestamp_times_out_after_arrival)
+{
+  const double cmd_vel_timeout = 0.5;
+  ASSERT_EQ(
+    InitController(wheel_names_, 0.0, {rclcpp::Parameter("cmd_vel_timeout", cmd_vel_timeout)}),
+    controller_interface::return_type::OK);
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+
+  ASSERT_TRUE(controller_->set_chained_mode(false));
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  // Call export_reference_interfaces() to populate ordered_exported_reference_interfaces_
+  controller_->export_reference_interfaces();
+  assignResourcesPosFeedback();
+
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  waitForSetup(executor);
+
+  const rclcpp::Duration future_offset = rclcpp::Duration::from_seconds(5.0);
+  const rclcpp::Time before_arrival = cmd_vel_publisher_node_->get_clock()->now();
+  publish_twist_timestamped(before_arrival + future_offset);
+  controller_->wait_for_twist(executor);
+  const rclcpp::Time after_arrival = cmd_vel_publisher_node_->get_clock()->now();
+
+  ASSERT_EQ(
+    controller_->update(before_arrival, rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  const std::vector<double> expected_wheels_vel_cmds = {-15.0, 5.0, 5.0, -15.0};
+  for (size_t i = 0; i < command_itfs_.size(); i++)
+  {
+    EXPECT_DOUBLE_EQ(command_itfs_[i]->get_optional().value(), expected_wheels_vel_cmds[i])
+      << "A command stamped in the future should still be accepted";
+  }
+
+  ASSERT_EQ(
+    controller_->update(
+      after_arrival + rclcpp::Duration::from_seconds(cmd_vel_timeout + 0.01),
+      rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  for (size_t i = 0; i < command_itfs_.size(); i++)
+  {
+    EXPECT_EQ(command_itfs_[i]->get_optional().value(), 0.0)
+      << "Wheels should halt once cmd_vel_timeout has elapsed since the command arrived";
+  }
+
+  // Deactivate and cleanup
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  executor.cancel();
+}
+
 TEST_F(OmniWheelDriveControllerTest, 3_wheel_test)
 {
   ASSERT_EQ(

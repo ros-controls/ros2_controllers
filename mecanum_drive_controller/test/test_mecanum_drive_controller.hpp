@@ -71,6 +71,8 @@ class TestableMecanumDriveController : public mecanum_drive_controller::MecanumD
     when_reference_msg_has_timestamp_zero_expect_reference_set_and_timestamp_set_to_current_time);
   FRIEND_TEST(MecanumDriveControllerTest, when_message_has_valid_timestamp_expect_reference_set);
   FRIEND_TEST(
+    MecanumDriveControllerTest, when_reference_msg_is_in_future_expect_timeout_after_arrival);
+  FRIEND_TEST(
     MecanumDriveControllerTest,
     when_ref_msg_old_expect_cmnd_itfs_set_to_zero_otherwise_to_valid_cmnds);
   FRIEND_TEST(
