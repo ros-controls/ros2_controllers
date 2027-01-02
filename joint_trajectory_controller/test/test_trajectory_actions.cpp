@@ -1497,6 +1497,83 @@ TEST_P(TestTrajectoryActionsTestParameterized, test_goal_tolerances_fail)
   expectCommandPoint(INITIAL_POS_JOINTS);
 }
 
+TEST_F(TestTrajectoryActions, cmd_timeout_aborts_goal_outside_goal_tolerance)
+{
+  std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.joint1.goal", 0.1),
+    rclcpp::Parameter("constraints.joint2.goal", 0.1),
+    rclcpp::Parameter("constraints.joint3.goal", 0.1),
+    // cmd_timeout is only active if it is greater than the configured goal_time
+    rclcpp::Parameter("constraints.goal_time", 0.001), rclcpp::Parameter("cmd_timeout", 0.5)};
+
+  // separate command from states -> goal will never be reached
+  SetUpExecutor(params, true);
+  // trajectory of 1.0 s, goal_time_tolerance of 1.0 s -> cmd_timeout fires first
+  const auto goal_handle = SendGoalAndStartMoving();
+  ASSERT_TRUE(goal_handle);
+  auto result_future = action_client_->async_get_result(goal_handle);
+  UpdateCycles(160);
+
+  ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(2)));
+  const auto result = result_future.get();
+  EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, result.code);
+  EXPECT_EQ(
+    control_msgs::action::FollowJointTrajectory_Result::GOAL_TOLERANCE_VIOLATED,
+    result.result->error_code);
+}
+
+TEST_F(TestTrajectoryActions, cmd_timeout_does_not_drop_goal_accepted_while_holding)
+{
+  std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.goal_time", 0.001), rclcpp::Parameter("cmd_timeout", 0.2)};
+  SetUpExecutor(params);
+  // holds for 0.3 s, i.e., longer than cmd_timeout. update() runs without pause in its own thread,
+  // so some cycles fall between accepting the goal and activating it
+  SetUpControllerHardware();
+
+  JointTrajectoryPoint point;
+  point.time_from_start = rclcpp::Duration::from_seconds(0.1);
+  point.positions = {4.0, 5.0, 6.0};
+  auto gh_future = sendActionGoal({point}, 1.0, goal_options_);
+  const auto goal_handle = gh_future.get();
+  ASSERT_TRUE(goal_handle);
+  auto result_future = action_client_->async_get_result(goal_handle);
+  controller_hw_thread_.join();
+
+  ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(2)));
+  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, result_future.get().code);
+  // the goal must have been executed, not replaced by holding the initial position
+  expectCommandPoint(point.positions);
+}
+
+TEST_F(TestTrajectoryActions, cmd_timeout_does_not_drop_topic_command_received_while_holding)
+{
+  SetUpExecutor(
+    {rclcpp::Parameter("constraints.goal_time", 0.001), rclcpp::Parameter("cmd_timeout", 0.005)});
+  // update() runs without pause in its own thread, so some commands arrive during an update cycle
+  SetUpControllerHardware();
+
+  const builtin_interfaces::msg::Duration time_from_start{rclcpp::Duration::from_seconds(0.002)};
+  // not every command hits the critical section of update(), so send several ones
+  for (size_t i = 1; i <= 20; ++i)
+  {
+    const double target = 2.0 + 0.1 * static_cast<double>(i);
+    publish(time_from_start, {{target, target, target}}, rclcpp::Time());
+
+    bool reached = false;
+    for (size_t k = 0; k < 200 && !reached; ++k)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      // empty if update() is writing the command at the same time
+      const auto command = pos_cmd_interfaces_[0]->get_optional();
+      reached = command.has_value() && std::abs(command.value() - target) < COMMON_THRESHOLD;
+    }
+    ASSERT_TRUE(reached) << "command " << i << " was not executed";
+    // let cmd_timeout expire, so that the controller is holding position again
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+  }
+}
+
 TEST_P(TestTrajectoryActionsTestParameterized, test_no_time_from_start_state_tolerance_fail)
 {
   // set joint tolerance parameters
