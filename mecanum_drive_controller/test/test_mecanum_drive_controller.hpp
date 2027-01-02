@@ -75,6 +75,11 @@ class TestableMecanumDriveController : public mecanum_drive_controller::MecanumD
     MecanumDriveControllerTest,
     when_controller_in_chainable_mode_expect_receiving_commands_from_reference_interfaces_directly);
   FRIEND_TEST(
+    MecanumDriveControllerTest, when_reference_is_nan_in_chained_mode_expect_all_wheels_zeroed);
+  FRIEND_TEST(
+    MecanumDriveControllerTest,
+    when_reference_goes_nan_then_zero_expect_no_wheel_burst_on_reenable);
+  FRIEND_TEST(
     MecanumDriveControllerTest,
     when_reference_timeout_is_zero_expect_reference_msg_being_used_only_once);
   FRIEND_TEST(
@@ -221,9 +226,10 @@ protected:
   void subscribe_to_controller_status_execute_update_and_get_messages(ControllerStateMsg & msg)
   {
     // create a new subscriber
-    ControllerStateMsg::SharedPtr received_msg;
+    ControllerStateMsg::ConstSharedPtr received_msg;
     rclcpp::Node test_subscription_node("test_subscription_node");
-    auto subs_callback = [&](const ControllerStateMsg::SharedPtr cb_msg) { received_msg = cb_msg; };
+    auto subs_callback = [&](const ControllerStateMsg::ConstSharedPtr cb_msg)
+    { received_msg = cb_msg; };
     auto subscription = test_subscription_node.create_subscription<ControllerStateMsg>(
       "/test_mecanum_drive_controller/controller_state", 10, subs_callback);
     rclcpp::executors::SingleThreadedExecutor executor;

@@ -108,9 +108,9 @@ void IMUSensorBroadcasterTest::SetUpIMUBroadcaster()
 void IMUSensorBroadcasterTest::subscribe_and_get_message(sensor_msgs::msg::Imu & imu_msg)
 {
   // create a new subscriber
-  sensor_msgs::msg::Imu::SharedPtr received_msg;
+  sensor_msgs::msg::Imu::ConstSharedPtr received_msg;
   rclcpp::Node test_subscription_node("test_subscription_node");
-  auto subs_callback = [&](const sensor_msgs::msg::Imu::SharedPtr msg) { received_msg = msg; };
+  auto subs_callback = [&](const sensor_msgs::msg::Imu::ConstSharedPtr msg) { received_msg = msg; };
   auto subscription = test_subscription_node.create_subscription<sensor_msgs::msg::Imu>(
     "/test_imu_sensor_broadcaster/imu", 10, subs_callback);
   rclcpp::executors::SingleThreadedExecutor executor;
@@ -163,6 +163,23 @@ TEST_F(IMUSensorBroadcasterTest, SensorName_Configure_Success)
   auto state_if_conf = imu_broadcaster_->state_interface_configuration();
   ASSERT_THAT(state_if_conf.names, SizeIs(10lu));
   EXPECT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
+}
+
+TEST_F(IMUSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpIMUBroadcaster();
+  imu_broadcaster_->get_node()->set_parameter({"sensor_name", sensor_name_});
+  imu_broadcaster_->get_node()->set_parameter({"frame_id", frame_id_});
+
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  const auto cmd_if_names = imu_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = imu_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(10lu));
+
+  ASSERT_TRUE(cleanup_succeeds(imu_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  EXPECT_EQ(imu_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(imu_broadcaster_->state_interface_configuration().names, state_if_names);
 }
 
 TEST_F(IMUSensorBroadcasterTest, SensorName_Activate_Success)

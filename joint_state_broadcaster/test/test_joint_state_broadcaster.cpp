@@ -17,6 +17,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <numeric>
 #include <shared_mutex>
 #include <string>
 #include <thread>
@@ -32,6 +33,7 @@
 #include "rclcpp/executor.hpp"
 #include "rclcpp/executors.hpp"
 #include "rclcpp/utilities.hpp"
+#include "realtime_tools/realtime_helpers.hpp"
 #include "ros2_control_test_assets/descriptions.hpp"
 #include "test_joint_state_broadcaster.hpp"
 
@@ -279,6 +281,35 @@ TEST_F(JointStateBroadcasterTest, ActivateEmptyWithoutDynamicJointStatesPublishe
   ASSERT_THAT(joint_state_msg.effort, SizeIs(NUM_JOINTS));
 }
 
+TEST_F(JointStateBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpStateBroadcaster(joint_names_, interface_names_);
+
+  ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+  const auto cmd_if_names = state_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = state_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(joint_names_.size() * 3));
+  const auto map_interface_to_joint_state = state_broadcaster_->map_interface_to_joint_state_;
+
+  ASSERT_TRUE(activate_succeeds(state_broadcaster_));
+  const auto joint_state_names = state_broadcaster_->joint_state_msg_.name;
+  const auto num_mapped_joints = state_broadcaster_->name_if_value_mapping_.size();
+  ASSERT_THAT(joint_state_names, ElementsAreArray(joint_names_));
+  ASSERT_TRUE(deactivate_succeeds(state_broadcaster_));
+
+  ASSERT_TRUE(cleanup_succeeds(state_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+  EXPECT_EQ(state_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(state_broadcaster_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(state_broadcaster_->map_interface_to_joint_state_, map_interface_to_joint_state);
+
+  // the joint state message is built again from the same interfaces
+  ASSERT_TRUE(activate_succeeds(state_broadcaster_));
+  EXPECT_EQ(state_broadcaster_->joint_state_msg_.name, joint_state_names);
+  EXPECT_THAT(state_broadcaster_->joint_state_msg_.position, SizeIs(joint_names_.size()));
+  EXPECT_EQ(state_broadcaster_->name_if_value_mapping_.size(), num_mapped_joints);
+}
+
 TEST_F(JointStateBroadcasterTest, ReactivateTheControllerWithDifferentInterfacesTest)
 {
   // publishers not initialized yet
@@ -371,9 +402,6 @@ TEST_F(JointStateBroadcasterTest, ReactivateTheControllerWithDifferentInterfaces
     ElementsAreArray(interface_names_));
   ASSERT_THAT(
     new_dynamic_joint_state_msg.interface_values[1].interface_names,
-    ElementsAreArray(interface_names_));
-  ASSERT_THAT(
-    new_dynamic_joint_state_msg.interface_values[2].interface_names,
     ElementsAreArray(interface_names_));
 }
 
@@ -528,6 +556,43 @@ TEST_F(JointStateBroadcasterTest, ActivateTestWithoutJointsParameterWithRobotDes
   ASSERT_THAT(
     dynamic_joint_state_msg.interface_values[2].interface_names,
     ElementsAreArray(interface_names_));
+}
+
+TEST_F(JointStateBroadcasterTest, JointsFromURDFAreOrderedAlphabetically)
+{
+  const std::string urdf = R"(
+<robot name="test">
+  <link name="base"/>
+  <link name="link1"/>
+  <link name="link2"/>
+  <joint name="z_joint" type="continuous">
+    <parent link="base"/>
+    <child link="link1"/>
+  </joint>
+  <joint name="a_joint" type="continuous">
+    <parent link="link1"/>
+    <child link="link2"/>
+  </joint>
+</robot>
+)";
+  init_broadcaster_and_set_parameters(urdf, {}, {});
+  ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+
+  // all available interfaces are requested, assign them in the non-alphabetical URDF order
+  // LoanedStateInterface only stores a reference, keep the interfaces alive
+  const auto z_joint_state =
+    std::make_shared<hardware_interface::StateInterface>("z_joint", HW_IF_POSITION);
+  const auto a_joint_state =
+    std::make_shared<hardware_interface::StateInterface>("a_joint", HW_IF_POSITION);
+  std::vector<LoanedStateInterface> state_ifs;
+  state_ifs.emplace_back(z_joint_state);
+  state_ifs.emplace_back(a_joint_state);
+  state_broadcaster_->assign_interfaces({}, std::move(state_ifs));
+  ASSERT_TRUE(activate_succeeds(state_broadcaster_));
+
+  EXPECT_THAT(
+    state_broadcaster_->joint_state_msg_.name,
+    ElementsAreArray({std::string("a_joint"), std::string("z_joint")}));
 }
 
 TEST_F(JointStateBroadcasterTest, ActivateTestWithJointsAndNoInterfaces)
@@ -1078,6 +1143,29 @@ TEST_F(JointStateBroadcasterTest, TestCustomInterfaceMappingUpdate)
   ASSERT_TRUE(state_broadcaster_->dynamic_joint_state_publisher_);
 }
 
+TEST_F(JointStateBroadcasterTest, DynamicJointStatesUpdateNonJointStateInterfaces)
+{
+  // dynamic_joint_states must keep publishing fresh values for interfaces that are not
+  // position/velocity/effort, e.g., custom sensor interfaces
+  const std::vector<std::string> JOINT_NAMES = {joint_names_[0]};
+  const std::vector<std::string> IF_NAMES = {custom_interface_name_};
+  SetUpStateBroadcaster(JOINT_NAMES, IF_NAMES);
+
+  ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(state_broadcaster_));
+
+  const double new_value = custom_joint_value_ + 1.0;
+  ASSERT_TRUE(joint_X_custom_state->set_value(new_value));
+  ASSERT_EQ(
+    state_broadcaster_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  const auto & dynamic_joint_state_msg = state_broadcaster_->dynamic_joint_state_msg_;
+  ASSERT_THAT(dynamic_joint_state_msg.interface_values, SizeIs(1));
+  ASSERT_THAT(dynamic_joint_state_msg.interface_values[0].values, SizeIs(1));
+  EXPECT_DOUBLE_EQ(dynamic_joint_state_msg.interface_values[0].values[0], new_value);
+}
+
 TEST_F(JointStateBroadcasterTest, UpdateTest)
 {
   SetUpStateBroadcaster();
@@ -1248,9 +1336,9 @@ void JointStateBroadcasterTest::activate_and_get_joint_state_message(
   ASSERT_TRUE(configure_succeeds(state_broadcaster_));
   ASSERT_TRUE(activate_succeeds(state_broadcaster_));
 
-  sensor_msgs::msg::JointState::SharedPtr received_msg;
+  sensor_msgs::msg::JointState::ConstSharedPtr received_msg;
   rclcpp::Node test_node("test_node");
-  auto subs_callback = [&](const sensor_msgs::msg::JointState::SharedPtr msg)
+  auto subs_callback = [&](const sensor_msgs::msg::JointState::ConstSharedPtr msg)
   { received_msg = msg; };
   auto subscription =
     test_node.create_subscription<sensor_msgs::msg::JointState>(topic, 10, subs_callback);

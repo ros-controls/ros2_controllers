@@ -85,7 +85,7 @@ The order of the joints in the message can determined by 3 different parameter s
     The order of the joints in the message is the same as the order of the joints' state interfaces registered in the resource manager. This is typically the order in which the hardware components are loaded and configured.
 
 2. No defined ``joints`` parameter and ``use_urdf_to_filter`` set to ``true``:
-    The order of the joints in the message is the same as the order of the joints in the URDF file, which is inherited from the loaded URDF model and independent of the order in the `ros2_control` tag.
+    The joints in the message are ordered alphabetically by name, independent of their order in the URDF file and in the ``ros2_control`` tag. Set the ``joints`` and ``interfaces`` parameters if you need a specific order.
 
 3. Defined ``joints`` parameter along with ``interfaces`` parameter:
     The order of the joints in the message is the same as the order of the joints in the ``joints`` parameter.

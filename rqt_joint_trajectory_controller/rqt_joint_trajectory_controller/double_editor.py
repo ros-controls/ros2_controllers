@@ -48,6 +48,7 @@ class DoubleEditor(QWidget):
     """
 
     valueChanged = Signal(float)
+    _ui_file = None
 
     def __init__(self, min_val, max_val):
         super().__init__()
@@ -60,12 +61,13 @@ class DoubleEditor(QWidget):
         self._max_val = max_val
 
         # Load editor UI
-        ui_file = os.path.join(
-            get_package_share_directory("rqt_joint_trajectory_controller"),
-            "resource",
-            "double_editor.ui",
-        )
-        loadUi(ui_file, self)
+        if DoubleEditor._ui_file is None:
+            DoubleEditor._ui_file = os.path.join(
+                get_package_share_directory("rqt_joint_trajectory_controller"),
+                "resource",
+                "double_editor.ui",
+            )
+        loadUi(DoubleEditor._ui_file, self)
 
         # Setup widget ranges and slider scale factor
         self.slider.setRange(0, 100)

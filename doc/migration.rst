@@ -8,6 +8,20 @@ gripper_action_controller
 *****************************
 The ``effort_controllers/GripperActionController`` and ``position_controllers/GripperActionController`` will be removed. The ``parallel_gripper_action_controller/GripperActionController`` should be used instead. `(#1652 <https://github.com/ros-controls/ros2_controllers/pull/1652>`__).
 
+range_sensor_broadcaster
+*****************************
+* Invalid sensor metadata is now rejected: ``radiation_type`` must be ``0`` or ``1``, ``field_of_view`` and ``variance`` must not be negative, and ``min_range`` must not exceed ``max_range``. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
+  Set both limits if ``max_range`` is below the default ``min_range`` of ``0.52``:
+
+  .. code-block:: yaml
+
+     # Old: accepted, but min_range (default 0.52) is greater than max_range
+     max_range: 0.3
+
+     # New
+     min_range: 0.02
+     max_range: 0.3
+
 diff_drive_controller
 *****************************
 * The twist message on ``~/cmd_vel`` is now required to be of stamped type (`#812 <https://github.com/ros-controls/ros2_controllers/pull/812>`_).

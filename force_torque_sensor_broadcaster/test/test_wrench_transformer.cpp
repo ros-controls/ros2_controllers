@@ -50,9 +50,16 @@ protected:
     executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
   }
 
-  void TearDown() override { rclcpp::shutdown(); }
+  void TearDown() override
+  {
+    rclcpp::shutdown();
+    keep_alive_until_shutdown_.clear();
+  }
 
   std::shared_ptr<rclcpp::executors::SingleThreadedExecutor> executor_;
+  // keep them alive until after rclcpp::shutdown(). On humble/jazzy
+  // (ros2/rclcpp#3172, fixed in rolling only by ros2/rclcpp#3174).
+  std::vector<rclcpp::Node::SharedPtr> keep_alive_until_shutdown_;
 
   void setup_static_transform(
     const std::string & parent_frame, const std::string & child_frame, double x = 0.0,
@@ -118,6 +125,7 @@ protected:
     }
 
     auto node = std::make_shared<force_torque_sensor_broadcaster::WrenchTransformer>(options);
+    keep_alive_until_shutdown_.push_back(node);
     executor_->add_node(node);
     node->init();
     return node;
@@ -218,7 +226,7 @@ protected:
 
   rclcpp::Subscription<geometry_msgs::msg::WrenchStamped>::SharedPtr create_output_subscriber(
     const std::string & topic_name,
-    std::function<void(const geometry_msgs::msg::WrenchStamped::SharedPtr)> callback)
+    std::function<void(const geometry_msgs::msg::WrenchStamped::ConstSharedPtr)> callback)
   {
     auto subscriber_node = std::make_shared<rclcpp::Node>("test_subscriber");
     auto subscriber = subscriber_node->create_subscription<geometry_msgs::msg::WrenchStamped>(
@@ -237,6 +245,7 @@ TEST_F(TestWrenchTransformer, NodeInitialization)
   options.parameter_overrides(parameters);
 
   auto node = std::make_shared<force_torque_sensor_broadcaster::WrenchTransformer>(options);
+  keep_alive_until_shutdown_.push_back(node);
   executor_->add_node(node);
   node->init();
 
@@ -255,10 +264,10 @@ TEST_F(TestWrenchTransformer, MultipleTargetFrames)
   auto test_sub_node = std::make_shared<rclcpp::Node>("test_sub_check");
   auto base_link_sub = test_sub_node->create_subscription<geometry_msgs::msg::WrenchStamped>(
     "/fts_wrench_transformer/base_link/wrench", rclcpp::SystemDefaultsQoS(),
-    [](const geometry_msgs::msg::WrenchStamped::SharedPtr) {});
+    [](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr) {});
   auto end_effector_sub = test_sub_node->create_subscription<geometry_msgs::msg::WrenchStamped>(
     "/fts_wrench_transformer/end_effector/wrench", rclcpp::SystemDefaultsQoS(),
-    [](const geometry_msgs::msg::WrenchStamped::SharedPtr) {});
+    [](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr) {});
   executor_->add_node(test_sub_node);
 
   // Spin more aggressively to allow discovery
@@ -299,10 +308,10 @@ TEST_F(TestWrenchTransformer, PublishSubscribeFlow)
 
   // Create publisher and subscriber using helper functions
   auto input_publisher = create_input_publisher("test_broadcaster/wrench");
-  geometry_msgs::msg::WrenchStamped::SharedPtr received_msg;
+  geometry_msgs::msg::WrenchStamped::ConstSharedPtr received_msg;
   auto output_subscriber = create_output_subscriber(
     "/fts_wrench_transformer/base_link/wrench",
-    [&received_msg](const geometry_msgs::msg::WrenchStamped::SharedPtr msg)
+    [&received_msg](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg)
     { received_msg = msg; });
 
   wait_for_discovery();
@@ -359,10 +368,10 @@ TEST_F(TestWrenchTransformer, NonIdentityTransform)
 
   // Create publisher and subscriber using helper functions
   auto input_publisher = create_input_publisher("test_broadcaster/wrench");
-  geometry_msgs::msg::WrenchStamped::SharedPtr received_msg;
+  geometry_msgs::msg::WrenchStamped::ConstSharedPtr received_msg;
   auto output_subscriber = create_output_subscriber(
     "/fts_wrench_transformer/base_link/wrench",
-    [&received_msg](const geometry_msgs::msg::WrenchStamped::SharedPtr msg)
+    [&received_msg](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg)
     { received_msg = msg; });
 
   wait_for_discovery();
@@ -416,15 +425,15 @@ TEST_F(TestWrenchTransformer, PublishSubscribeMultipleFrames)
 
   // Create publisher and subscribers using helper functions
   auto input_publisher = create_input_publisher("test_broadcaster/wrench");
-  geometry_msgs::msg::WrenchStamped::SharedPtr received_base_link;
-  geometry_msgs::msg::WrenchStamped::SharedPtr received_end_effector;
+  geometry_msgs::msg::WrenchStamped::ConstSharedPtr received_base_link;
+  geometry_msgs::msg::WrenchStamped::ConstSharedPtr received_end_effector;
   auto base_link_subscriber = create_output_subscriber(
     "/fts_wrench_transformer/base_link/wrench",
-    [&received_base_link](const geometry_msgs::msg::WrenchStamped::SharedPtr msg)
+    [&received_base_link](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg)
     { received_base_link = msg; });
   auto end_effector_subscriber = create_output_subscriber(
     "/fts_wrench_transformer/end_effector/wrench",
-    [&received_end_effector](const geometry_msgs::msg::WrenchStamped::SharedPtr msg)
+    [&received_end_effector](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg)
     { received_end_effector = msg; });
 
   wait_for_discovery();
@@ -471,7 +480,7 @@ TEST_F(TestWrenchTransformer, TransformFailureNoPublication)
   bool message_received = false;
   create_output_subscriber(
     "/fts_wrench_transformer/base_link/wrench",
-    [&message_received](const geometry_msgs::msg::WrenchStamped::SharedPtr)
+    [&message_received](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr)
     { message_received = true; });
 
   wait_for_discovery();
@@ -528,6 +537,7 @@ TEST_F(TestWrenchTransformer, InitExceptionHandling)
   options.parameter_overrides(parameters);
 
   auto node = std::make_shared<force_torque_sensor_broadcaster::WrenchTransformer>(options);
+  keep_alive_until_shutdown_.push_back(node);
   executor_->add_node(node);
 
   // init() should catch the exception and return early without crashing
@@ -551,7 +561,7 @@ TEST_F(TestWrenchTransformer, InvalidMessageHandling)
   bool message_received = false;
   create_output_subscriber(
     "/fts_wrench_transformer/base_link/wrench",
-    [&message_received](const geometry_msgs::msg::WrenchStamped::SharedPtr)
+    [&message_received](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr)
     { message_received = true; });
 
   wait_for_discovery();
@@ -587,10 +597,10 @@ TEST_F(TestWrenchTransformer, TopicRemappingFilteredInput)
 
   // Create publisher and subscriber using helper functions
   auto input_publisher = create_input_publisher("test_broadcaster/wrench_filtered");
-  geometry_msgs::msg::WrenchStamped::SharedPtr received_msg;
+  geometry_msgs::msg::WrenchStamped::ConstSharedPtr received_msg;
   auto output_subscriber = create_output_subscriber(
     "/fts_wrench_transformer/base_link/wrench_filtered",
-    [&received_msg](const geometry_msgs::msg::WrenchStamped::SharedPtr msg)
+    [&received_msg](const geometry_msgs::msg::WrenchStamped::ConstSharedPtr msg)
     { received_msg = msg; });
 
   wait_for_discovery();

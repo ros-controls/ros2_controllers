@@ -139,6 +139,18 @@ joint_trajectory_controller:
      ``cmd_timeout`` must be greater than ``constraints.goal_time``, otherwise ignored.
      If zero, timeout is deactivated",
   }
+  action_execution_timeout: {
+    type: double,
+    default_value: 0.0,
+    description: "Absolute wall-clock timeout from trajectory start.
+     When exceeded, the goal is aborted with GOAL_TOLERANCE_VIOLATED.
+     If zero, timeout is disabled.
+     This is a controller-level parameter (not per-goal).
+     Distinct from ``constraints.goal_time``, a per-goal grace period after the last trajectory point.",
+    validation: {
+      gt_eq: [0.0],
+    }
+  }
   gains:
     __map_joints:
       p: {
@@ -217,7 +229,7 @@ joint_trajectory_controller:
     stopped_velocity_tolerance: {
       type: double,
       default_value: 0.01,
-      description: "Velocity tolerance for at the end of the trajectory that indicates that controlled system is stopped.",
+      description: "Velocity tolerance at the end of the trajectory that indicates that the controlled system is stopped. Enforced whenever a velocity state interface is present, regardless of the configured command interfaces. Set to 0.0 to disable.",
     }
     goal_time: {
       type: double,

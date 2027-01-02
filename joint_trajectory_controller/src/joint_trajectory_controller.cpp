@@ -319,18 +319,23 @@ controller_interface::return_type JointTrajectoryController::update(
     }
 
     // Sample expected state from the trajectory
-    current_trajectory_->sample(
+    const bool valid_desired = current_trajectory_->sample(
       traj_time_, interpolation_method_, state_desired_, start_segment_itr, end_segment_itr);
     state_desired_.time_from_start = traj_time_ - current_trajectory_->time_from_start();
 
     // Sample setpoint for next control cycle
+    TrajectoryPointConstIter next_start_segment_itr, next_end_segment_itr;
     const bool valid_point = current_trajectory_->sample(
-      traj_time_ + update_period_, interpolation_method_, command_next_, start_segment_itr,
-      end_segment_itr, false);
+      traj_time_ + update_period_, interpolation_method_, command_next_, next_start_segment_itr,
+      next_end_segment_itr, false);
 
     state_current_.time_from_start = time - current_trajectory_->time_from_start();
 
-    if (valid_point)
+    // Both samples must succeed: start_segment_itr, end_segment_itr, and state_desired_ are only
+    // populated when valid_desired is true (sample() returns false if traj_time_ <
+    // time_before_traj_msg_ without writing them), so skipping the cycle avoids dereferencing
+    // invalid iterators or evaluating tolerances, PID, and commands against a stale state_desired_.
+    if (valid_desired && valid_point)
     {
       const rclcpp::Time traj_start = current_trajectory_->time_from_start();
       // this is the time instance
@@ -456,12 +461,14 @@ controller_interface::return_type JointTrajectoryController::update(
       if (active_goal)
       {
         // send feedback
-        const auto & feedback = active_goal->preallocated_feedback_;
-        feedback->header.stamp = time;
-        feedback->actual = state_current_;
-        feedback->desired = state_desired_;
-        feedback->error = state_error_;
-        active_goal->setFeedback(feedback);
+        active_goal->trySetFeedback(
+          [&](FollowJTrajAction::Feedback & feedback)
+          {
+            feedback.header.stamp = time;
+            feedback.actual = state_current_;
+            feedback.desired = state_desired_;
+            feedback.error = state_error_;
+          });
 
         // check abort
         if (tolerance_violated_while_moving)
@@ -574,6 +581,38 @@ controller_interface::return_type JointTrajectoryController::update(
       // else, run another cycle while waiting for outside_goal_tolerance
       // to be satisfied (will stay in this state until new message arrives)
       // or outside_goal_tolerance violated within the goal_time_tolerance
+      // Check if action_execution_timeout is exceeded (from trajectory start)
+      if (
+        !before_last_point && !rt_is_holding_ && action_execution_timeout_ > 0.0 &&
+        (traj_time_ - current_trajectory_->time_from_start()).seconds() > action_execution_timeout_)
+      {
+        RCLCPP_ERROR(
+          logger, "Aborted due to action_execution_timeout [%f] exceeded [%f]",
+          action_execution_timeout_,
+          (traj_time_ - current_trajectory_->time_from_start()).seconds());
+        new_trajectory_msg_.reset();
+        if (should_decelerate_on_cancel_)
+        {
+          new_trajectory_msg_.initRT(decelerate_to_hold_position());
+        }
+        else
+        {
+          new_trajectory_msg_.initRT(set_hold_position());
+        }
+
+        if (active_goal)
+        {
+          auto result = std::make_shared<FollowJTrajAction::Result>();
+          result->set__error_code(FollowJTrajAction::Result::GOAL_TOLERANCE_VIOLATED);
+          result->set__error_string(
+            "Aborted due to action_execution_timeout [timeout: " +
+            std::to_string(action_execution_timeout_) + ", elapsed: " +
+            std::to_string((traj_time_ - current_trajectory_->time_from_start()).seconds()) + "]");
+          active_goal->setAborted(result);
+          rt_active_goal_.writeFromNonRT(RealtimeGoalHandlePtr());
+          rt_has_pending_goal_ = false;
+        }
+      }
     }
   }
 
@@ -1001,7 +1040,9 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
   joint_command_subscriber_ =
     get_node()->create_subscription<trajectory_msgs::msg::JointTrajectory>(
       "~/joint_trajectory", rclcpp::SystemDefaultsQoS(),
-      std::bind(&JointTrajectoryController::topic_callback, this, std::placeholders::_1));
+      // UniquePtr hands over a mutable message: non-const SharedPtr callbacks are deprecated
+      [this](trajectory_msgs::msg::JointTrajectory::UniquePtr msg)
+      { topic_callback(std::move(msg)); });
 
   publisher_ = get_node()->create_publisher<ControllerStateMsg>(
     "~/controller_state", rclcpp::SystemDefaultsQoS());
@@ -1168,6 +1209,14 @@ controller_interface::CallbackReturn JointTrajectoryController::on_activate(
     }
   }
 
+  // Clear the ordered interfaces: they may hold references to loans already released, e.g.
+  // when on_deactivate returned early or a previous activation failed. Capacity is kept.
+  for (size_t index = 0; index < allowed_interface_types_.size(); ++index)
+  {
+    joint_command_interface_[index].clear();
+    joint_state_interface_[index].clear();
+  }
+
   // order all joints in the storage
   for (const auto & interface : params_.command_interfaces)
   {
@@ -1247,6 +1296,24 @@ controller_interface::CallbackReturn JointTrajectoryController::on_activate(
   else
   {
     cmd_timeout_ = 0.0;
+  }
+
+  if (params_.action_execution_timeout > 0.0)
+  {
+    action_execution_timeout_ = params_.action_execution_timeout;
+    if (params_.action_execution_timeout < default_tolerances_.goal_time_tolerance)
+    {
+      RCLCPP_WARN(
+        logger,
+        "action_execution_timeout (%f) must be greater than goal_time tolerance (%f), disabling",
+        params_.action_execution_timeout, default_tolerances_.goal_time_tolerance);
+      action_execution_timeout_ = 0.0;
+    }
+  }
+  else
+  {
+    action_execution_timeout_ = 0.0;
+    RCLCPP_INFO_ONCE(logger, "action_execution_timeout is disabled (set to 0.0)");
   }
 
   return CallbackReturn::SUCCESS;
@@ -1469,11 +1536,13 @@ void JointTrajectoryController::goal_accepted_callback(
   }
 
   // Update the active goal
-  RealtimeGoalHandlePtr rt_goal = std::make_shared<RealtimeGoalHandle>(goal_handle);
-  rt_goal->preallocated_feedback_->joint_names = params_.joints;
-  resize_joint_trajectory_point(rt_goal->preallocated_feedback_->actual, dof_);
-  resize_joint_trajectory_point(rt_goal->preallocated_feedback_->desired, dof_);
-  resize_joint_trajectory_point(rt_goal->preallocated_feedback_->error, dof_);
+  auto feedback = std::make_shared<FollowJTrajAction::Feedback>();
+  feedback->joint_names = params_.joints;
+  resize_joint_trajectory_point(feedback->actual, dof_);
+  resize_joint_trajectory_point(feedback->desired, dof_);
+  resize_joint_trajectory_point(feedback->error, dof_);
+  RealtimeGoalHandlePtr rt_goal =
+    std::make_shared<RealtimeGoalHandle>(goal_handle, nullptr, feedback);
   rt_goal->execute();
   rt_active_goal_.writeFromNonRT(rt_goal);
 
@@ -1507,11 +1576,11 @@ void JointTrajectoryController::compute_error_for_joint(
   {
     error.positions[index] = desired.positions[index] - current.positions[index];
   }
-  if (
-    has_velocity_state_interface_ &&
-    (has_velocity_command_interface_ || has_effort_command_interface_))
+  if (has_velocity_state_interface_)
   {
-    error.velocities[index] = desired.velocities[index] - current.velocities[index];
+    error.velocities[index] = index < desired.velocities.size()
+                                ? desired.velocities[index] - current.velocities[index]
+                                : 0.0;
   }
   if (has_acceleration_state_interface_ && has_acceleration_command_interface_)
   {
@@ -1605,47 +1674,33 @@ void JointTrajectoryController::sort_to_local_joint_order(
 {
   // rearrange all points in the trajectory message based on mapping
   std::vector<size_t> mapping_vector = mapping(trajectory_msg->joint_names, params_.joints);
-  auto remap = [this](
-                 const std::vector<double> & to_remap,
-                 const std::vector<size_t> & mapping) -> std::vector<double>
+  auto remap = [this, &mapping_vector](std::vector<double> & to_remap)
   {
     if (to_remap.empty())
     {
-      return to_remap;
+      return;
     }
-    if (to_remap.size() != mapping.size())
+    if (to_remap.size() != mapping_vector.size())
     {
       RCLCPP_WARN(
         get_node()->get_logger(), "Invalid input size (%zu) for sorting", to_remap.size());
-      return to_remap;
+      return;
     }
-    static std::vector<double> output(dof_, 0.0);
-    // Only resize if necessary since it's an expensive operation
-    if (output.size() != mapping.size())
+    // Don't make this static: it would be shared across all controller instances
+    std::vector<double> output(to_remap.size());
+    for (size_t index = 0; index < mapping_vector.size(); ++index)
     {
-      output.resize(mapping.size(), 0.0);
+      output[mapping_vector[index]] = to_remap[index];
     }
-    for (size_t index = 0; index < mapping.size(); ++index)
-    {
-      auto map_index = mapping[index];
-      output[map_index] = to_remap[index];
-    }
-    return output;
+    to_remap = std::move(output);
   };
 
-  for (size_t index = 0; index < trajectory_msg->points.size(); ++index)
+  for (auto & point : trajectory_msg->points)
   {
-    trajectory_msg->points[index].positions =
-      remap(trajectory_msg->points[index].positions, mapping_vector);
-
-    trajectory_msg->points[index].velocities =
-      remap(trajectory_msg->points[index].velocities, mapping_vector);
-
-    trajectory_msg->points[index].accelerations =
-      remap(trajectory_msg->points[index].accelerations, mapping_vector);
-
-    trajectory_msg->points[index].effort =
-      remap(trajectory_msg->points[index].effort, mapping_vector);
+    remap(point.positions);
+    remap(point.velocities);
+    remap(point.accelerations);
+    remap(point.effort);
   }
 }
 
@@ -1716,6 +1771,17 @@ bool JointTrajectoryController::validate_trajectory_msg(
   // CHECK: if trajectory ends with non-zero velocity (when option is disabled)
   if (!params_.allow_nonzero_velocity_at_trajectory_end)
   {
+    if (
+      !trajectory.points.back().velocities.empty() &&
+      trajectory.points.back().velocities.size() != trajectory.joint_names.size())
+    {
+      RCLCPP_ERROR(
+        get_node()->get_logger(),
+        "Mismatch between joint_names size (%zu) and velocities (%zu) at point #%zu.",
+        trajectory.joint_names.size(), trajectory.points.back().velocities.size(),
+        trajectory.points.size() - 1);
+      return false;
+    }
     for (size_t i = 0; i < trajectory.points.back().velocities.size(); ++i)
     {
       if (fabs(trajectory.points.back().velocities.at(i)) > std::numeric_limits<float>::epsilon())

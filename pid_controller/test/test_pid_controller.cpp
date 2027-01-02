@@ -17,10 +17,14 @@
 
 #include "test_pid_controller.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include "rclcpp/version.h"
 
 class PidControllerTest : public PidControllerFixture<TestablePidController>
 {
@@ -124,6 +128,39 @@ TEST_F(PidControllerTest, check_exported_interfaces)
   }
 }
 
+TEST_F(PidControllerTest, configure_cleanup_configure_same_interfaces)
+{
+  SetUpController();
+
+  const auto exported_names = [this]()
+  {
+    std::vector<std::string> names;
+    for (const auto & itf : controller_->export_reference_interfaces())
+    {
+      names.push_back(itf->get_name());
+    }
+    for (const auto & itf : controller_->export_state_interfaces())
+    {
+      names.push_back(itf->get_name());
+    }
+    return names;
+  };
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto cmd_if_names = controller_->command_interface_configuration().names;
+  const auto state_if_names = controller_->state_interface_configuration().names;
+  const auto exported_if_names = exported_names();
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+  ASSERT_FALSE(exported_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(controller_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(exported_names(), exported_if_names);
+}
+
 TEST_F(PidControllerTest, activate_success)
 {
   SetUpController();
@@ -175,6 +212,32 @@ TEST_F(PidControllerTest, deactivate_success)
   ASSERT_TRUE(configure_succeeds(controller_));
   ASSERT_TRUE(activate_succeeds(controller_));
   ASSERT_TRUE(deactivate_succeeds(controller_));
+}
+
+TEST_F(PidControllerTest, reset_commands_at_deactivation)
+{
+  SetUpController("test_pid_controller_reset_commands_at_deactivation");
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(controller_->params_.reset_commands_at_deactivation);
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(controller_->command_interfaces_[0].get_optional().value(), dof_command_values_[0]);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interfaces_[0].get_optional().value(), 0.0);
+}
+
+TEST_F(PidControllerTest, do_not_reset_commands_at_deactivation)
+{
+  SetUpController("test_pid_controller_do_not_reset_commands_at_deactivation");
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_FALSE(controller_->params_.reset_commands_at_deactivation);
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(controller_->command_interfaces_[0].get_optional().value(), dof_command_values_[0]);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  EXPECT_EQ(controller_->command_interfaces_[0].get_optional().value(), dof_command_values_[0]);
 }
 
 TEST_F(PidControllerTest, reactivate_success)
@@ -438,7 +501,8 @@ TEST_F(PidControllerTest, test_update_logic_chainable_not_use_subscriber_update)
 
   // update reference interface which will be used for calculation
   const double ref_interface_value = 5.0;
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(ref_interface_value);
+  ASSERT_TRUE(
+    controller_->ordered_exported_reference_interfaces_[0]->set_value(ref_interface_value));
 
   // publish a command message which should be ignored as chain mode is on
   publish_commands({10.0}, {0.0});
@@ -488,7 +552,7 @@ TEST_F(PidControllerTest, test_update_logic_angle_wraparound_off)
   ASSERT_FALSE(controller_->params_.gains.dof_names_map[dof_names_[0]].angle_wraparound);
 
   // write reference interface so that the values would be wrapped
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(10.0);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(10.0));
 
   // run update
   ASSERT_EQ(
@@ -526,7 +590,7 @@ TEST_F(PidControllerTest, test_update_logic_angle_wraparound_on)
   ASSERT_TRUE(controller_->params_.gains.dof_names_map[dof_names_[0]].angle_wraparound);
 
   // Write reference interface with values that would wrap, state is 1.1
-  controller_->ordered_exported_reference_interfaces_[0]->set_value(10.0);
+  ASSERT_TRUE(controller_->ordered_exported_reference_interfaces_[0]->set_value(10.0));
 
   // Run update
   ASSERT_EQ(
@@ -565,6 +629,67 @@ TEST_F(PidControllerTest, subscribe_and_get_messages_success)
     EXPECT_TRUE(std::isfinite(msg.dof_states[i].reference));
     ASSERT_EQ(msg.dof_states[i].output, controller_->command_interfaces_[i].get_optional().value());
   }
+}
+
+TEST_F(PidControllerTest, reference_callback_stores_valid_references)
+{
+  SetUpController();
+  ASSERT_TRUE(configure_succeeds(controller_));
+  const auto n = dof_names_.size();
+  const auto get_stored = [&]() { return controller_->input_ref_.try_get().value(); };
+
+  // named reference: stored with the configured names, values_dot padded with NaN
+  auto named = std::make_shared<ControllerCommandMsg>();
+  named->dof_names = dof_names_;
+  named->values.assign(n, 1.5);
+  controller_->reference_callback(named);
+  auto stored = get_stored();
+  EXPECT_EQ(stored.dof_names, dof_names_);
+  EXPECT_EQ(stored.values, named->values);
+  ASSERT_EQ(stored.values_dot.size(), n);
+  EXPECT_TRUE(
+    std::all_of(
+      stored.values_dot.begin(), stored.values_dot.end(), [](double v) { return std::isnan(v); }));
+
+  // named reference with too many derivatives: values_dot is truncated to the number of DoFs
+  auto oversized = std::make_shared<ControllerCommandMsg>();
+  oversized->dof_names = dof_names_;
+  oversized->values.assign(n, 4.5);
+  oversized->values_dot.assign(n + 2, 0.25);
+  controller_->reference_callback(oversized);
+  stored = get_stored();
+  EXPECT_EQ(stored.dof_names, dof_names_);
+  EXPECT_EQ(stored.values, oversized->values);
+  EXPECT_EQ(stored.values_dot, std::vector<double>(n, 0.25));
+
+  // reference without names: the configured names are filled in
+  auto unnamed = std::make_shared<ControllerCommandMsg>();
+  unnamed->values.assign(n, 2.5);
+  unnamed->values_dot.assign(n, 0.5);
+  controller_->reference_callback(unnamed);
+  stored = get_stored();
+  EXPECT_EQ(stored.dof_names, dof_names_);
+  EXPECT_EQ(stored.values, unnamed->values);
+  EXPECT_EQ(stored.values_dot, unnamed->values_dot);
+
+  // reference without names and derivatives: values_dot is padded with NaN as well, because the
+  // update loop reads one derivative per DoF when two reference interfaces are configured
+  auto unnamed_no_dot = std::make_shared<ControllerCommandMsg>();
+  unnamed_no_dot->values.assign(n, 2.5);
+  controller_->reference_callback(unnamed_no_dot);
+  stored = get_stored();
+  EXPECT_EQ(stored.dof_names, dof_names_);
+  EXPECT_EQ(stored.values, unnamed_no_dot->values);
+  ASSERT_EQ(stored.values_dot.size(), n);
+  EXPECT_TRUE(
+    std::all_of(
+      stored.values_dot.begin(), stored.values_dot.end(), [](double v) { return std::isnan(v); }));
+
+  // wrong size: rejected, previous reference is kept
+  auto invalid = std::make_shared<ControllerCommandMsg>();
+  invalid->values.assign(n + 1, 3.5);
+  controller_->reference_callback(invalid);
+  EXPECT_EQ(get_stored().values, unnamed->values);
 }
 
 TEST_F(PidControllerTest, receive_message_and_publish_updated_status)
@@ -893,6 +1018,168 @@ TEST_F(PidControllerTest, test_activate_set_current_state_as_first_setpoint_fals
     const auto val = interface->get_optional<double>();
     EXPECT_TRUE(!val.has_value() || std::isnan(val.value()));
   }
+}
+
+TEST_F(PidControllerTest, test_use_external_measured_states_false_is_read_only)
+{
+  SetUpController();
+
+  const auto node = controller_->get_node();
+  EXPECT_TRUE(node->describe_parameter("use_external_measured_states").read_only);
+
+  const auto expect_read_only = [&](const char * stage)
+  {
+    SCOPED_TRACE(stage);
+    const auto result =
+      node->set_parameter(rclcpp::Parameter("use_external_measured_states", true));
+    EXPECT_FALSE(result.successful);
+    EXPECT_FALSE(node->get_parameter("use_external_measured_states").as_bool());
+  };
+
+  expect_read_only("before_configure");
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_FALSE(controller_->params_.use_external_measured_states);
+  EXPECT_EQ(
+    controller_->state_interface_configuration().type,
+    controller_interface::interface_configuration_type::INDIVIDUAL);
+  expect_read_only("after_configure");
+
+  ASSERT_TRUE(activate_succeeds(controller_));
+  controller_->set_reference({5.0});
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(controller_->command_interfaces_[0].get_optional().value(), 5.0);
+
+  // Attempting to toggle while active must be rejected so feedback stays finite and commands
+  // continue updating instead of leaving the previous command stranded.
+  expect_read_only("while_active");
+  ASSERT_TRUE(state_itfs_[0]->set_value(5.0));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_FALSE(controller_->params_.use_external_measured_states);
+  EXPECT_DOUBLE_EQ(controller_->measured_state_values_[0], 5.0);
+  EXPECT_DOUBLE_EQ(controller_->command_interfaces_[0].get_optional().value(), -5.0);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  expect_read_only("after_deactivate");
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  expect_read_only("after_cleanup");
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_FALSE(controller_->params_.use_external_measured_states);
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+}
+
+TEST_F(PidControllerTest, test_use_external_measured_states_true_is_read_only)
+{
+#if RCLCPP_VERSION_MAJOR < 21
+  // Overrides are auto-declared without the read_only descriptor, see define_custom_node_options()
+  GTEST_SKIP() << "read_only is not applied to parameter overrides in this rclcpp version";
+#endif
+
+  // Do not loan hardware state interfaces, matching controller_manager when
+  // state_interface_configuration() returns NONE.
+  SetUpController("test_pid_controller_external_measured_states", false);
+
+  const auto node = controller_->get_node();
+  EXPECT_TRUE(node->describe_parameter("use_external_measured_states").read_only);
+
+  const auto expect_read_only = [&](const char * stage)
+  {
+    SCOPED_TRACE(stage);
+    const auto result =
+      node->set_parameter(rclcpp::Parameter("use_external_measured_states", false));
+    EXPECT_FALSE(result.successful);
+    EXPECT_TRUE(node->get_parameter("use_external_measured_states").as_bool());
+  };
+
+  expect_read_only("before_configure");
+
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(controller_->params_.use_external_measured_states);
+  EXPECT_EQ(
+    controller_->state_interface_configuration().type,
+    controller_interface::interface_configuration_type::NONE);
+  expect_read_only("after_configure");
+
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_TRUE(controller_->state_interfaces_.empty());
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node->get_node_base_interface());
+  auto measured_state_publisher = command_publisher_node_->create_publisher<ControllerCommandMsg>(
+    "/test_pid_controller_external_measured_states/measured_state", rclcpp::SystemDefaultsQoS());
+
+  auto publish_and_wait_measured_state = [&](double value)
+  {
+    ControllerCommandMsg msg;
+    msg.dof_names = dof_names_;
+    msg.values = {value};
+    const auto until = node->get_clock()->now() + std::chrono::seconds(2);
+    while (node->get_clock()->now() < until)
+    {
+      if (
+        command_publisher_node_->count_subscribers(measured_state_publisher->get_topic_name()) > 0)
+      {
+        measured_state_publisher->publish(msg);
+      }
+      executor.spin_some();
+      const auto current = controller_->measured_state_.get();
+      if (!current.values.empty() && current.values[0] == value)
+      {
+        return true;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+  };
+
+  controller_->set_reference({5.0});
+  ASSERT_TRUE(publish_and_wait_measured_state(1.0));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(controller_->measured_state_values_[0], 1.0);
+  EXPECT_DOUBLE_EQ(controller_->command_interfaces_[0].get_optional().value(), 4.0);
+
+  // Attempting to toggle to false while active must be rejected; otherwise update() would
+  // dereference the empty state_interfaces_ vector.
+  expect_read_only("while_active");
+  ASSERT_TRUE(publish_and_wait_measured_state(5.0));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+  EXPECT_TRUE(controller_->params_.use_external_measured_states);
+  EXPECT_DOUBLE_EQ(controller_->measured_state_values_[0], 5.0);
+  EXPECT_DOUBLE_EQ(controller_->command_interfaces_[0].get_optional().value(), 0.0);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  expect_read_only("after_deactivate");
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
+
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  expect_read_only("after_cleanup");
+  ASSERT_TRUE(configure_succeeds(controller_));
+  EXPECT_TRUE(controller_->params_.use_external_measured_states);
+  ASSERT_TRUE(activate_succeeds(controller_));
+  ASSERT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    controller_interface::return_type::OK);
 }
 
 int main(int argc, char ** argv)

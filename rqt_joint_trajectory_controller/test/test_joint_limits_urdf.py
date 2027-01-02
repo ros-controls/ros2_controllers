@@ -12,20 +12,32 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for parse_joint_limits() in joint_limits_urdf.py.
+"""Unit tests for joint_limits_urdf.py.
 
-All tests are ROS-free. They call parse_joint_limits() directly with
-URDF strings and assert on the returned dict. No node, no topic, no
+Most tests are ROS-free: they call parse_joint_limits() directly with URDF
+strings and assert on the returned dict. No node, no topic, no
 robot_description publisher is needed.
+
+The last group tests the callback and get_joint_limits() handling of the
+robot_description using a minimal fake node stub, still without any live ROS node,
+context, or executor.
 
 Run with:
     pytest rqt_joint_trajectory_controller/test/test_joint_limits_urdf.py -v
 """
 
 import math
+import time
+from unittest.mock import Mock
+
 import pytest
 
-from rqt_joint_trajectory_controller.joint_limits_urdf import parse_joint_limits
+from rqt_joint_trajectory_controller import joint_limits_urdf
+from rqt_joint_trajectory_controller.joint_limits_urdf import (
+    callback as robot_description_callback,
+    get_joint_limits,
+    parse_joint_limits,
+)
 
 # ---------------------------------------------------------------------------
 # Small URDF builder helpers
@@ -74,6 +86,26 @@ def _fixed(name):
     )
 
 
+class _TestLogger:
+    def __init__(self):
+        self.info_messages = []
+        self.warning_messages = []
+
+    def info(self, msg):
+        self.info_messages.append(msg)
+
+    def warning(self, msg, **kwargs):
+        self.warning_messages.append(msg)
+
+
+class _TestNode:
+    def __init__(self, logger):
+        self._logger = logger
+
+    def get_logger(self):
+        return self._logger
+
+
 # ---------------------------------------------------------------------------
 # Group 1: Revolute joint — the most common joint type in a robot arm.
 # The function must return exactly the values written in the URDF.
@@ -108,8 +140,8 @@ def test_revolute_joint_has_position_limits_true():
 
 # ---------------------------------------------------------------------------
 # Group 2: Continuous joint — like a wheel, no position bounds.
-# When lower/upper are absent, minidom returns "", float("") raises
-# ValueError, and our code must default to -pi / +pi so the slider
+# When lower/upper are absent, urdf_parser_py defaults them to 0.
+# Our code detects min >= max and defaults to -pi / +pi so the slider
 # has a usable range.
 # ---------------------------------------------------------------------------
 
@@ -129,10 +161,10 @@ def test_continuous_joint_max_defaults_to_plus_pi():
     assert result["wheel"]["max_position"] == pytest.approx(math.pi)
 
 
-def test_continuous_joint_has_position_limits_false():
-    # Continuous joints are unbounded — the GUI should not enforce limits
+def test_continuous_joint_has_position_limits_true():
+    # Continuous joints are unbounded — it still gets position limits to activate the slider
     result = parse_joint_limits(_robot(_continuous("wheel", 5.0)), ["wheel"])
-    assert result["wheel"]["has_position_limits"] is False
+    assert result["wheel"]["has_position_limits"] is True
 
 
 def test_continuous_joint_velocity_is_preserved():
@@ -190,7 +222,6 @@ def test_multiple_joints_individual_limits_correct():
 # Group 5: Safety controller soft limits.
 # When use_smallest_joint_limits=True, soft limits should narrow the range.
 # When False, only the hard limits from <limit> should be used.
-# This is entirely our application logic — minidom knows nothing about it.
 # ---------------------------------------------------------------------------
 
 
@@ -260,18 +291,18 @@ def test_driver_joint_present_when_follower_is_mimic():
 
 
 # ---------------------------------------------------------------------------
-# Group 7: Error cases — our application logic, not minidom's.
-# minidom parses all of these successfully and returns data.
-# Our code is the one that decides they are errors.
+# Group 7: Error cases — validation by urdf_parser_py and our application
+# logic. Some errors are caught by the library during parsing, others
+# by our code after parsing succeeds.
 # ---------------------------------------------------------------------------
 
 
 def test_missing_limit_tag_for_required_joint_raises():
     """Joint in joints_names with no <limit> element at all must raise.
 
-    minidom parses this fine — joint.getElementsByTagName("limit") just
-    returns an empty list, and [0] raises IndexError. Our except block
-    is what turns that into a meaningful exception message.
+    urdf_parser_py sets joint.limit to None when no <limit> element is
+    present. Our code checks for this and raises an exception for joints
+    that the active controller manages.
     """
     urdf = _robot(
         '<link name="j_link"/>'
@@ -281,6 +312,18 @@ def test_missing_limit_tag_for_required_joint_raises():
     )
     with pytest.raises(Exception, match="Missing limits tag"):
         parse_joint_limits(urdf, ["j"])
+
+
+def test_missing_limit_tag_allow_incomplete_false_still_raises():
+    """Explicit strict mode keeps raising on missing <limit> tags."""
+    urdf = _robot(
+        '<link name="j_link"/>'
+        '<joint name="j" type="revolute">'
+        '<parent link="base"/><child link="j_link"/>'
+        "</joint>"
+    )
+    with pytest.raises(Exception, match="Missing limits tag"):
+        parse_joint_limits(urdf, ["j"], allow_incomplete_joints=False)
 
 
 def test_missing_limit_tag_for_unrequired_joint_skipped_silently():
@@ -302,9 +345,8 @@ def test_missing_limit_tag_for_unrequired_joint_skipped_silently():
 def test_revolute_joint_missing_lower_upper_raises():
     """Revolute joint with no lower/upper attributes raises.
 
-    minidom returns "" for absent attributes. float("") raises ValueError.
-    Our except block turns that into a meaningful message for non-continuous
-    joints. This is our own logic — worth testing.
+    urdf_parser_py defaults missing lower/upper to 0. Our code detects
+    the invalid range (min >= max) and raises for non-continuous joints.
     """
     urdf = _robot(
         '<link name="j_link"/>'
@@ -317,11 +359,86 @@ def test_revolute_joint_missing_lower_upper_raises():
         parse_joint_limits(urdf, ["j"])
 
 
-def test_missing_velocity_raises():
-    """Joint with no velocity attribute raises.
+def test_missing_lower_upper_allow_incomplete_false_still_raises():
+    """Explicit strict mode keeps raising on missing lower/upper limits."""
+    urdf = _robot(
+        '<link name="j_link"/>'
+        '<joint name="j" type="revolute">'
+        '<parent link="base"/><child link="j_link"/>'
+        '<limit velocity="1.0" effort="5"/>'
+        "</joint>"
+    )
+    with pytest.raises(Exception, match="Missing lower/upper position limits"):
+        parse_joint_limits(urdf, ["j"], allow_incomplete_joints=False)
 
-    minidom returns "" for absent velocity. float("") raises ValueError.
-    Our except block turns that into a meaningful message. Our own logic.
+
+def test_missing_limit_tag_allow_incomplete_true_returns_disabled_joint():
+    """Tolerant mode keeps required joints but marks them non-position-limited."""
+    urdf = _robot(
+        '<link name="j_link"/>'
+        '<joint name="j" type="revolute">'
+        '<parent link="base"/><child link="j_link"/>'
+        "</joint>"
+    )
+    result = parse_joint_limits(urdf, ["j"], allow_incomplete_joints=True)
+    assert result["j"]["has_position_limits"] is False
+    assert result["j"]["min_position"] == pytest.approx(-2.0 * math.pi)
+    assert result["j"]["max_position"] == pytest.approx(2.0 * math.pi)
+    assert result["j"]["max_velocity"] == pytest.approx(1.0)
+
+
+def test_missing_limit_tag_allow_incomplete_true_logs_warning():
+    """Tolerant mode emits a warning through the provided logger."""
+    urdf = _robot(
+        '<link name="j_link"/>'
+        '<joint name="j" type="revolute">'
+        '<parent link="base"/><child link="j_link"/>'
+        "</joint>"
+    )
+    logger = _TestLogger()
+    parse_joint_limits(urdf, ["j"], allow_incomplete_joints=True, logger=logger)
+    assert len(logger.warning_messages) == 1
+    assert "has no <limit> tag" in logger.warning_messages[0]
+
+
+def test_missing_lower_upper_allow_incomplete_true_returns_disabled_joint():
+    """Tolerant mode handles missing lower/upper by creating a disabled slider joint."""
+    urdf = _robot(
+        '<link name="j_link"/>'
+        '<joint name="j" type="revolute">'
+        '<parent link="base"/><child link="j_link"/>'
+        '<limit velocity="1.0" effort="5"/>'
+        "</joint>"
+    )
+    result = parse_joint_limits(urdf, ["j"], allow_incomplete_joints=True)
+    assert result["j"]["has_position_limits"] is False
+    assert result["j"]["min_position"] == pytest.approx(-2.0 * math.pi)
+    assert result["j"]["max_position"] == pytest.approx(2.0 * math.pi)
+    assert result["j"]["max_velocity"] == pytest.approx(1.0)
+
+
+def test_missing_lower_upper_allow_incomplete_true_logs_warning():
+    """Tolerant mode logs when position bounds are incomplete."""
+    urdf = _robot(
+        '<link name="j_link"/>'
+        '<joint name="j" type="revolute">'
+        '<parent link="base"/><child link="j_link"/>'
+        '<limit velocity="1.0" effort="5"/>'
+        "</joint>"
+    )
+    logger = _TestLogger()
+    parse_joint_limits(urdf, ["j"], allow_incomplete_joints=True, logger=logger)
+    assert len(logger.warning_messages) == 1
+    assert "missing/empty lower/upper position limits" in logger.warning_messages[0]
+
+
+def test_missing_velocity_raises():
+    """Joint with no velocity attribute raises a parse error.
+
+    urdf_parser_py performs strict XML validation during parsing and
+    rejects a <limit> element missing the required velocity attribute.
+    The error comes from the library itself, before our code inspects
+    the joint.
     """
     urdf = _robot(
         '<link name="j_link"/>'
@@ -330,5 +447,139 @@ def test_missing_velocity_raises():
         '<limit lower="-1.0" upper="1.0" effort="5"/>'
         "</joint>"
     )
-    with pytest.raises(Exception, match="Missing velocity limits"):
+    with pytest.raises(Exception, match="Required attribute not set in XML: velocity"):
         parse_joint_limits(urdf, ["j"])
+
+
+# ---------------------------------------------------------------------------
+# Group 8: robot_description handling.
+#
+# get_joint_limits() is called from the GUI thread with a node that may be
+# context.node, which rqt_gui_py already spins on its own thread. It must
+# neither spin that node nor wait for the robot_description; the
+# subscription callback stores the message for later calls.
+# A minimal fake node/message is used, so no real rclpy node, context, or
+# executor is involved.
+# ---------------------------------------------------------------------------
+
+
+class _FakeMsg:
+    def __init__(self, data):
+        self.data = data
+
+
+class _FakeSubscribingNode(_TestNode):
+    """Minimal node stub that records create_subscription() calls and returns a handle."""
+
+    def __init__(self, logger):
+        super().__init__(logger)
+        self.subscriptions = []
+
+    def create_subscription(self, msg_type, topic, cb, qos_profile):
+        handle = (msg_type, topic, cb, qos_profile)
+        self.subscriptions.append(handle)
+        return handle
+
+
+@pytest.fixture
+def _clean_description_state():
+    """Reset the module-level description cache and event around each test."""
+    joint_limits_urdf.description = ""
+    yield
+    joint_limits_urdf.description = ""
+
+
+@pytest.fixture
+def _node(_clean_description_state):
+    return _TestNode(_TestLogger())
+
+
+@pytest.fixture
+def _no_spin_once(monkeypatch):
+    """
+    Fail loudly if get_joint_limits() ever calls rclpy.spin_once().
+
+    It must not: node may be context.node, which rqt_gui_py already spins
+    on another thread, so spinning it again here would race.
+    """
+    spin_once = Mock(side_effect=AssertionError("spin_once must not be called"))
+    monkeypatch.setattr(joint_limits_urdf.rclpy, "spin_once", spin_once)
+    return spin_once
+
+
+def _minimal_urdf():
+    return _robot(_revolute("j1", -1.0, 1.0, 1.0))
+
+
+def test_callback_sets_description(_clean_description_state):
+    assert joint_limits_urdf.description == ""
+
+    robot_description_callback(_FakeMsg(_minimal_urdf()))
+
+    assert joint_limits_urdf.description == _minimal_urdf()
+
+
+def test_subscribe_to_robot_description_returns_owned_subscription(_clean_description_state):
+    """subscribe_to_robot_description() must return the handle so the caller can destroy it later.
+
+    The plugin needs this to destroy its own subscription in shutdown_plugin() without
+    relying on context.node's destruction, since it doesn't own that node.
+    """
+    node = _FakeSubscribingNode(_TestLogger())
+    sub = joint_limits_urdf.subscribe_to_robot_description(node)
+
+    assert node.subscriptions == [sub]
+    _msg_type, topic, cb, _qos = sub
+    assert topic == "robot_description"
+    assert cb is robot_description_callback
+
+
+def test_get_joint_limits_does_not_call_spin_once(_node, _no_spin_once):
+    joint_limits_urdf.description = _minimal_urdf()
+
+    result = get_joint_limits(_node)
+
+    assert "j1" in result
+    _no_spin_once.assert_not_called()
+
+
+def test_get_joint_limits_returns_empty_dict_immediately_without_description(_node):
+    """
+    get_joint_limits() runs on the GUI thread, so it must not wait for the
+    robot_description. The plugin retries on its next controller list update.
+    """
+    start = time.monotonic()
+    result = get_joint_limits(_node)
+
+    assert result == {}
+    assert time.monotonic() - start < 1.0
+    assert _node.get_logger().warning_messages
+
+
+def test_get_joint_limits_uses_description_received_later(_node):
+    assert get_joint_limits(_node) == {}
+
+    robot_description_callback(_FakeMsg(_minimal_urdf()))
+
+    assert "j1" in get_joint_limits(_node)
+
+
+def test_get_joint_limits_includes_incomplete_limits_of_all_joints(_node):
+    """Incomplete joints are included whether or not a running controller uses them."""
+    robot_description_callback(
+        _FakeMsg(
+            _robot(
+                _revolute("j1", -1.0, 1.0, 1.0),
+                '<link name="j2_link"/>'
+                '<joint name="j2" type="revolute">'
+                '<parent link="base"/><child link="j2_link"/>'
+                '<limit velocity="1.0" effort="5"/>'
+                "</joint>",
+            )
+        )
+    )
+
+    result = get_joint_limits(_node)
+
+    assert result["j1"]["has_position_limits"]
+    assert not result["j2"]["has_position_limits"]

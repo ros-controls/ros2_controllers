@@ -12,10 +12,19 @@ admittance_controller
 battery_state_broadcaster
 *************************
 * 🚀 The battery_state_broadcaster was added 🎉 (`#1888 <https://github.com/ros-controls/ros2_controllers/pull/1888>`_).
+* Fixed ``capacity`` and ``design_capacity`` in ``~/battery_state`` resetting to ``0.0`` after deactivating and reactivating the broadcaster.
 
 state_interfaces_broadcaster
 *********************************
 * 🚀 The state_interfaces_broadcaster was added 🎉 (`#2006 <https://github.com/ros-controls/ros2_controllers/pull/2006>`_).
+
+gps_sensor_broadcaster
+**********************
+* Made parameter ``frame_id`` read-only so it cannot be changed after initialization. Set it when loading the controller. (`#2858 <https://github.com/ros-controls/ros2_controllers/pull/2858>`_).
+
+pose_broadcaster
+****************
+* Made parameter ``frame_id`` read-only so it cannot be changed after initialization. Set it when loading the controller. (`#2858 <https://github.com/ros-controls/ros2_controllers/pull/2858>`_).
 
 diff_drive_controller
 *****************************
@@ -36,6 +45,10 @@ joint_state_broadcaster
 ************************
 * Make all parameters read-only (the never got re-evaluated after initialization anyways). (`#2064 <https://github.com/ros-controls/ros2_controllers/pull/2064>`_)
 * Added parameter ``publish_dynamic_joint_states`` to enable/disable publishing of dynamic joint states. (`#2064 <https://github.com/ros-controls/ros2_controllers/pull/2064>`_)
+
+range_sensor_broadcaster
+*************************
+* Configuration rejects an unknown radiation type, a negative field of view, negative variance, or a minimum range greater than the maximum range. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
 
 joint_trajectory_controller
 *****************************
@@ -87,6 +100,9 @@ joint_trajectory_controller
 * Added decelerate-to-stop functionality when a trajectory is canceled or preempted. Instead of immediately holding position, the controller can now smoothly decelerate each joint to a stop using the per-joint ``max_deceleration_on_cancel`` parameter. (`#2163 <https://github.com/ros-controls/ros2_controllers/pull/2163>`_)
 * When using ``set_last_command_interface_value_as_state_on_activation``, it is no longer required to have state and command for the same interface type (e.g. velocity). With this param set, the JTC state and command will be initialized using a command interface value, if available, and will otherwise fallback to the value read from the state interface. This allows you to have position command and position+velocity state, for example, which previously would have been disallowed (with this param set).  (`#2294
   <https://github.com/ros-controls/ros2_controllers/pull/2294>`_)
+* Added ``action_execution_timeout`` parameter that aborts the goal when total execution time from trajectory start exceeds the configured limit. (`#2360 <https://github.com/ros-controls/ros2_controllers/pull/2360>`_)
+* Velocity tracking error is now computed in ``compute_error_for_joint()`` whenever a ``velocity`` state interface is present, regardless of the configured command interfaces. As a result, velocity path tolerances, goal tolerances (including ``constraints.stopped_velocity_tolerance``), action feedback, and ``~/controller_state`` error velocities are now enforced and published for setups without velocity or effort command interfaces (such as position-only command interfaces with velocity state feedback). Existing setups with noisy or lagging velocity feedback may need to adjust ``constraints.stopped_velocity_tolerance`` or set it to ``0.0`` to disable it. (`#2849 <https://github.com/ros-controls/ros2_controllers/pull/2849>`_)
+* The look-ahead sample at ``traj_time_ + update_period_`` now uses separate segment iterators instead of overwriting ``start_segment_itr`` and ``end_segment_itr`` from the ``traj_time_`` sample. As a result, ``before_last_point`` is now evaluated at ``traj_time_`` rather than one cycle early: path tolerances remain active on the final cycle before the last waypoint, and goal tolerance checks (and goal success) begin once ``traj_time_`` reaches the final point instead of one control cycle early across all interface configurations. (`#2849 <https://github.com/ros-controls/ros2_controllers/pull/2849>`_)
 
 mecanum_drive_controller
 ************************
@@ -110,6 +126,8 @@ pid_controller
   * A new ``error_deadband`` parameter stops integration when the error is within a specified range.
 * PID state publisher can be turned off or on by using  ``activate_state_publisher`` parameter. (`#1823 <https://github.com/ros-controls/ros2_controllers/pull/1823>`_).
 * Added parameter ``set_current_state_as_first_setpoint`` (default: true) to set the current state as the first setpoint when the controller is activated, helping to avoid large initial errors and sudden jumps in control output (`#2205 <https://github.com/ros-controls/ros2_controllers/pull/2205>`_).
+* Added parameter ``reset_commands_at_deactivation`` (default: false) to reset the commands to 0.0 when the controller is deactivated. (`#2602 <https://github.com/ros-controls/ros2_controllers/pull/2602>`_).
+* Made parameter ``use_external_measured_states`` read-only so it cannot be changed after initialization (`#2890 <https://github.com/ros-controls/ros2_controllers/issues/2890>`_).
 
 steering_controllers_library
 ********************************
@@ -119,6 +137,7 @@ steering_controllers_library
 * New parameter ``reduce_wheel_speed_until_steering_reached`` was added. If set to true, then the wheel speed(s) is reduced until the steering angle has been reached. Only considered if ``open_loop = false`` (`#1314 <https://github.com/ros-controls/ros2_controllers/pull/1314>`_).
 * Ackermann kinematics now supports different wheel tracks for traction and steering axle (`#1166 <https://github.com/ros-controls/ros2_controllers/pull/1166>`_).
 * ``front_steering`` parameter was removed, see migration notes (`#1166 <https://github.com/ros-controls/ros2_controllers/pull/1166>`_).
+* Add reference limiter to the steering controllers library. Its parameters and ``reference_timeout`` can be changed at runtime; ``position_feedback``, ``open_loop``, ``velocity_rolling_window_size``, ``base_frame_id``, ``odom_frame_id`` and the covariance diagonals are now read-only. The limited reference is published on ``~/cmd_vel_out``. (`#2413 <https://github.com/ros-controls/ros2_controllers/pull/2413>`_).
 
 tricycle_controller
 ************************

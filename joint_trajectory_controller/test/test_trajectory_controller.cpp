@@ -16,11 +16,14 @@
 #define _USE_MATH_DEFINES
 #endif
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
 
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -151,6 +154,32 @@ TEST_P(TrajectoryControllerTestParameterized, activate)
   executor.cancel();
 }
 
+TEST_P(TrajectoryControllerTestParameterized, reactivate_after_deactivate_returned_early)
+{
+  rclcpp::executors::MultiThreadedExecutor executor;
+  SetUpTrajectoryController(executor);
+  ASSERT_TRUE(configure_succeeds(traj_controller_));
+  AssignInterfaces();
+  ASSERT_TRUE(activate_succeeds(traj_controller_));
+
+  // Hold the command handles of the first joint: on_deactivate only try-locks them, so its
+  // get_optional()/set_value() fail and it returns early, as it does when the update thread
+  // holds a handle at that moment.
+  {
+    std::scoped_lock lock(
+      pos_cmd_interfaces_[0]->get_mutex(), vel_cmd_interfaces_[0]->get_mutex(),
+      acc_cmd_interfaces_[0]->get_mutex(), eff_cmd_interfaces_[0]->get_mutex());
+    ASSERT_TRUE(deactivate_succeeds(traj_controller_));
+  }
+  traj_controller_->release_interfaces();
+
+  // A later activation must order exactly the interfaces it is given
+  AssignInterfaces();
+  ASSERT_TRUE(activate_succeeds(traj_controller_));
+
+  executor.cancel();
+}
+
 TEST_P(TrajectoryControllerTestParameterized, cleanup)
 {
   rclcpp::executors::MultiThreadedExecutor executor;
@@ -189,6 +218,27 @@ TEST_P(TrajectoryControllerTestParameterized, cleanup_after_configure)
 
   // cleanup controller
   ASSERT_TRUE(cleanup_succeeds(traj_controller_));
+
+  executor.cancel();
+}
+
+TEST_P(TrajectoryControllerTestParameterized, configure_cleanup_configure_same_interfaces)
+{
+  rclcpp::executors::MultiThreadedExecutor executor;
+  SetUpTrajectoryController(executor);
+
+  ASSERT_TRUE(configure_succeeds(traj_controller_));
+  const auto cmd_if_names = traj_controller_->command_interface_configuration().names;
+  const auto state_if_names = traj_controller_->state_interface_configuration().names;
+  const auto num_pids = traj_controller_->get_pids().size();
+  ASSERT_FALSE(cmd_if_names.empty());
+  ASSERT_FALSE(state_if_names.empty());
+
+  ASSERT_TRUE(cleanup_succeeds(traj_controller_));
+  ASSERT_TRUE(configure_succeeds(traj_controller_));
+  EXPECT_EQ(traj_controller_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(traj_controller_->state_interface_configuration().names, state_if_names);
+  EXPECT_EQ(traj_controller_->get_pids().size(), num_pids);
 
   executor.cancel();
 }
@@ -642,10 +692,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_tru
   {
     traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
     EXPECT_NEAR(error.positions[i], 0., EPS);
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], 0., EPS);
@@ -677,10 +724,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_tru
       EXPECT_NEAR(error.positions[i], desired.positions[i] - current.positions[i], EPS);
     }
 
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], desired.velocities[i] - current.velocities[i], EPS);
@@ -691,6 +735,17 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_tru
     {
       // expect: error.accelerations = desired.accelerations - current.accelerations;
       EXPECT_NEAR(error.accelerations[i], desired.accelerations[i] - current.accelerations[i], EPS);
+    }
+  }
+
+  // empty desired velocities should yield zero velocity error without out-of-bounds access
+  desired.velocities.clear();
+  for (size_t i = 0; i < n_joints; ++i)
+  {
+    traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
+    if (traj_controller_->has_velocity_state_interface())
+    {
+      EXPECT_NEAR(error.velocities[i], 0., EPS);
     }
   }
 
@@ -732,10 +787,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_fal
   {
     traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
     EXPECT_NEAR(error.positions[i], 0., EPS);
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], 0., EPS);
@@ -758,10 +810,7 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_fal
   {
     traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
     EXPECT_NEAR(error.positions[i], desired.positions[i] - current.positions[i], EPS);
-    if (
-      traj_controller_->has_velocity_state_interface() &&
-      (traj_controller_->has_velocity_command_interface() ||
-       traj_controller_->has_effort_command_interface()))
+    if (traj_controller_->has_velocity_state_interface())
     {
       // expect: error.velocities = desired.velocities - current.velocities;
       EXPECT_NEAR(error.velocities[i], desired.velocities[i] - current.velocities[i], EPS);
@@ -772,6 +821,17 @@ TEST_P(TrajectoryControllerTestParameterized, compute_error_angle_wraparound_fal
     {
       // expect: error.accelerations = desired.accelerations - current.accelerations;
       EXPECT_NEAR(error.accelerations[i], desired.accelerations[i] - current.accelerations[i], EPS);
+    }
+  }
+
+  // empty desired velocities should yield zero velocity error without out-of-bounds access
+  desired.velocities.clear();
+  for (size_t i = 0; i < n_joints; ++i)
+  {
+    traj_controller_->testable_compute_error_for_joint(error, i, current, desired);
+    if (traj_controller_->has_velocity_state_interface())
+    {
+      EXPECT_NEAR(error.velocities[i], 0., EPS);
     }
   }
 
@@ -1421,6 +1481,49 @@ TEST_P(TrajectoryControllerTestParameterized, timeout)
 }
 
 /**
+ * @brief check if action_execution_timeout is triggered from trajectory start
+ */
+TEST_P(TrajectoryControllerTestParameterized, action_execution_timeout)
+{
+  rclcpp::executors::MultiThreadedExecutor executor;
+  constexpr double action_execution_timeout = 0.5;
+  rclcpp::Parameter action_execution_timeout_parameter(
+    "action_execution_timeout", action_execution_timeout);
+  SetUpAndActivateTrajectoryController(executor, {action_execution_timeout_parameter}, false);
+
+  // send msg
+  constexpr auto FIRST_POINT_TIME = std::chrono::milliseconds(100);
+  builtin_interfaces::msg::Duration time_from_start{rclcpp::Duration(FIRST_POINT_TIME)};
+  std::vector<std::vector<double>> points{
+    {{3.3, 4.4, 6.6}}, {{7.7, 8.8, 9.9}}, {{10.10, 11.11, 12.12}}};
+  std::vector<std::vector<double>> points_velocities{
+    {{0.01, 0.01, 0.01}}, {{0.05, 0.05, 0.05}}, {{0.06, 0.06, 0.06}}};
+  publish(time_from_start, points, rclcpp::Time(0, 0, RCL_STEADY_TIME), {}, points_velocities);
+  traj_controller_->wait_for_trajectory(executor);
+
+  // update until end of trajectory (3 * 100ms = 300ms) -> no timeout yet
+  updateController(rclcpp::Duration(FIRST_POINT_TIME) * 3);
+  EXPECT_TRUE(traj_controller_->has_active_traj());
+  EXPECT_TRUE(traj_controller_->has_nontrivial_traj());
+
+  // update past action_execution_timeout (500ms from start)
+  updateController(rclcpp::Duration(FIRST_POINT_TIME) * 3);
+
+  // after timeout, set_hold_position adds a new trajectory
+  EXPECT_TRUE(traj_controller_->has_active_traj());
+  EXPECT_FALSE(traj_controller_->has_nontrivial_traj());
+  if (traj_controller_->has_position_command_interface())
+  {
+    expectCommandPoint(points.at(2));
+  }
+  else
+  {
+    expectCommandPoint(INITIAL_POS_JOINTS);
+  }
+  executor.cancel();
+}
+
+/**
  * @brief check if use_closed_loop_pid is active
  */
 TEST_P(TrajectoryControllerTestParameterized, use_closed_loop_pid)
@@ -1493,10 +1596,7 @@ TEST_P(TrajectoryControllerTestParameterized, velocity_error)
     EXPECT_EQ(state_feedback.velocities, INITIAL_VEL_JOINTS);
   }
   // is the velocity error correct?
-  if (
-    traj_controller_->use_closed_loop_pid_adapter()  // always needed for PID controller
-    || (traj_controller_->has_velocity_state_interface() &&
-        traj_controller_->has_velocity_command_interface()))
+  if (traj_controller_->has_velocity_state_interface())
   {
     // don't check against a value, because spline interpolation might overshoot depending on
     // interface combinations
@@ -1939,6 +2039,26 @@ TEST_P(
   traj_msg.points[0].positions = {1.0, 2.0, 3.0};
   traj_msg.points[0].velocities.resize(1);
   traj_msg.points[0].velocities = {-1.0, -2.0, -3.0};
+  EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+}
+
+TEST_P(TrajectoryControllerTestParameterized, reject_oversized_last_point_velocities)
+{
+  rclcpp::Parameter nonzero_vel_parameters("allow_nonzero_velocity_at_trajectory_end", false);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  SetUpAndActivateTrajectoryController(executor, {nonzero_vel_parameters});
+
+  trajectory_msgs::msg::JointTrajectory traj_msg;
+  traj_msg.joint_names = joint_names_;
+  traj_msg.header.stamp = rclcpp::Time(0);
+  traj_msg.points.resize(1);
+  traj_msg.points[0].time_from_start = rclcpp::Duration::from_seconds(0.25);
+  traj_msg.points[0].positions = {1.0, 1.0, 1.0};
+  traj_msg.points[0].velocities = {0.0, 0.0, 0.0, 1.0};
+
+  EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
+
+  traj_msg.points[0].velocities = {0.0, 0.0, 0.0, 0.0};
   EXPECT_FALSE(traj_controller_->validate_trajectory_msg(traj_msg));
 }
 
@@ -3314,4 +3434,62 @@ TEST_F(TrajectoryControllerTest, decelerate_to_hold_position_velocity_command_ra
   }
 
   executor.cancel();
+}
+
+/**
+ * @brief sort_to_local_joint_order must be safe to call concurrently from different controller
+ * instances, e.g. two controller managers in one process. Detection is probabilistic: a shared
+ * buffer shows up as wrong values, wrong sizes or heap corruption under this load.
+ */
+TEST_F(TrajectoryControllerTest, concurrent_sort_to_local_joint_order)
+{
+  // different dofs, so a shared buffer is also resized while the other instance uses it
+  auto make_controller = [this](const std::vector<std::string> & joints)
+  {
+    joint_names_ = joints;
+    controller_name_ = "jtc_" + std::to_string(joints.size());
+    EXPECT_EQ(SetUpTrajectoryControllerLocal(), controller_interface::return_type::OK);
+    EXPECT_TRUE(configure_succeeds(traj_controller_));
+    return std::move(traj_controller_);
+  };
+  auto controller_a = make_controller({"joint1", "joint2", "joint3"});
+  auto controller_b = make_controller({"joint1", "joint2"});
+
+  std::atomic<bool> go{false};
+  std::atomic<bool> failed{false};
+  auto run =
+    [&](test_trajectory_controllers::TestableJointTrajectoryController & controller, double offset)
+  {
+    const auto joints = controller.get_node()->get_parameter("joints").as_string_array();
+    std::vector<double> expected(joints.size());
+    for (size_t i = 0; i < expected.size(); ++i)
+    {
+      expected[i] = offset + static_cast<double>(i);
+    }
+    trajectory_msgs::msg::JointTrajectory msg;
+    msg.joint_names.assign(joints.rbegin(), joints.rend());
+    msg.points.resize(1);
+    msg.points[0].positions.assign(expected.rbegin(), expected.rend());
+    msg.points[0].velocities = msg.points[0].positions;
+
+    while (!go.load())
+    {
+      std::this_thread::yield();
+    }
+    for (size_t i = 0; i < 100000 && !failed.load(); ++i)
+    {
+      auto sorted = std::make_shared<trajectory_msgs::msg::JointTrajectory>(msg);
+      controller.sort_to_local_joint_order(sorted);
+      if (sorted->points[0].positions != expected || sorted->points[0].velocities != expected)
+      {
+        failed.store(true);
+      }
+    }
+  };
+  std::thread thread_a(run, std::ref(*controller_a), 100.0);
+  std::thread thread_b(run, std::ref(*controller_b), 200.0);
+  go.store(true);
+  thread_a.join();
+  thread_b.join();
+  EXPECT_FALSE(failed.load());
 }

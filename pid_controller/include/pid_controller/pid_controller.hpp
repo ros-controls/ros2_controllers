@@ -57,6 +57,9 @@ public:
   controller_interface::CallbackReturn on_activate(
     const rclcpp_lifecycle::State & previous_state) override;
 
+  controller_interface::CallbackReturn on_deactivate(
+    const rclcpp_lifecycle::State & previous_state) override;
+
   controller_interface::return_type update_reference_from_subscribers(
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
 
@@ -112,9 +115,8 @@ protected:
   void update_parameters();
   controller_interface::CallbackReturn configure_parameters();
 
-private:
   // callback for topic interface
-  void reference_callback(const std::shared_ptr<ControllerReferenceMsg> msg);
+  void reference_callback(const std::shared_ptr<const ControllerReferenceMsg> msg);
 };
 
 }  // namespace pid_controller
