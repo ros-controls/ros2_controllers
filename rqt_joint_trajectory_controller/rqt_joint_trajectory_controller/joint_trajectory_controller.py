@@ -35,7 +35,6 @@ from .update_combo import update_combo
 
 # TODO:
 # - Better UI support for continuous joints (see DoubleEditor TODO)
-# - Can we load controller joints faster?, it's currently pretty slow
 # - If URDF is reloaded, allow to reset the whole plugin?
 # - Allow to configure:
 #   - URDF location
@@ -46,11 +45,6 @@ from .update_combo import update_combo
 # - Could users confuse the enable/disable button with controller start/stop
 #   (in a controller manager sense)?
 # - Better decoupling between model and view
-# - Tab order is wrong. For the record, this did not work:
-#   QWidget.setTabOrder(self._widget.controller_group,
-#                       self._widget.joint_group)
-#   QWidget.setTabOrder(self._widget.joint_group,
-#                       self._widget.speed_scaling_group)
 
 # NOTE:
 # Controller enable/disable icons are in the public domain, and available here:
@@ -155,9 +149,13 @@ class JointTrajectoryController(Plugin):
         self._cm_ns = []  # Namespace of the selected controller manager
         self._joint_pos = {}  # name->pos map for joints of selected controller
         self._joint_names = []  # Ordered list of selected controller joints
+        self._joint_editors = []  # Cached DoubleEditor widgets for selected controller joints
         self._robot_joint_limits = {}  # Lazily evaluated on first use
         self._running_jtc = []  # Running controllers of the last controller list update
         self._pending_jtc_name = None  # Restored controller to select once the list is known
+        self._cmd_pub = None  # Controller command publisher
+        self._state_sub = None  # Controller state subscriber
+        self._list_controllers = None
 
         # Timer for sending commands to active controller
         self._update_cmd_timer = QTimer(self)
@@ -174,13 +172,11 @@ class JointTrajectoryController(Plugin):
         self._update_cm_list_timer = QTimer(self)
         self._update_cm_list_timer.setInterval(int(1000.0 / self._ctrlrs_update_freq))
         self._update_cm_list_timer.timeout.connect(self._update_cm_list)
-        self._update_cm_list_timer.start()
 
         # Timer for running controller updates
         self._update_jtc_list_timer = QTimer(self)
         self._update_jtc_list_timer.setInterval(int(1000.0 / self._ctrlrs_update_freq))
         self._update_jtc_list_timer.timeout.connect(self._update_jtc_list)
-        self._update_jtc_list_timer.start()
 
         # subscriptions
         self._robot_description_sub = subscribe_to_robot_description(self._node)
@@ -191,10 +187,8 @@ class JointTrajectoryController(Plugin):
         w.jtc_combo.currentTextChanged.connect(self._on_jtc_change)
         w.cm_combo.currentTextChanged.connect(self._on_cm_change)
 
-        self._cmd_pub = None  # Controller command publisher
-        self._state_sub = None  # Controller state subscriber
-
-        self._list_controllers = None
+        self._update_cm_list_timer.start()
+        self._update_jtc_list_timer.start()
 
     def shutdown_plugin(self):
         self._update_cmd_timer.stop()
@@ -389,6 +383,7 @@ class JointTrajectoryController(Plugin):
         if jtc_info is None:
             return  # stopped since the last controller list update
         self._joint_names = _jtc_joint_names(jtc_info)
+        self._joint_editors = []
         for name in self._joint_names:
             self._joint_pos[name] = {}
 
@@ -399,6 +394,7 @@ class JointTrajectoryController(Plugin):
                 limits = self._robot_joint_limits[name]
                 joint_widget = DoubleEditor(limits["min_position"], limits["max_position"])
                 layout.addRow(name, joint_widget)
+                self._joint_editors.append(joint_widget)
                 # NOTE: Using partial instead of a lambda because lambdas
                 # "will not evaluate/look up the argument values before it is
                 # effectively called, breaking situations like using a loop
@@ -410,6 +406,8 @@ class JointTrajectoryController(Plugin):
         except Exception as e:
             # Stop at the first failure so widgets stay index-aligned with self._joint_names
             self._node.get_logger().error(f"Cannot create the widget for joint '{name}': {e}")
+
+        self._update_tab_order()
 
         # Enter monitor mode (sending commands disabled)
         self._on_jtc_enabled(False)
@@ -450,6 +448,7 @@ class JointTrajectoryController(Plugin):
 
         # Reset joint data
         self._joint_names = []
+        self._joint_editors = []
         self._joint_pos = {}
 
         # Enforce monitor mode (sending commands disabled)
@@ -533,12 +532,17 @@ class JointTrajectoryController(Plugin):
             except KeyError:
                 pass  # Can happen when first connected to controller
 
-    def _joint_widgets(self):  # TODO: Cache instead of compute every time?
-        widgets = []
-        layout = self._widget.joint_group.layout()
-        for row_id in range(layout.rowCount()):
-            widgets.append(layout.itemAt(row_id, QFormLayout.ItemRole.FieldRole).widget())
-        return widgets
+    def _joint_widgets(self):
+        return self._joint_editors
+
+    def _update_tab_order(self):
+        w = self._widget
+        tab_order = [w.cm_combo, w.jtc_combo, w.enable_button, w.joint_group_scroll]
+        for joint_widget in self._joint_widgets():
+            tab_order.extend((joint_widget.slider, joint_widget.spin_box))
+        tab_order.extend((self._speed_scaling_widget.slider, self._speed_scaling_widget.spin_box))
+        for first, second in zip(tab_order, tab_order[1:]):
+            QWidget.setTabOrder(first, second)
 
 
 def _jtc_joint_names(jtc_info):

@@ -4,6 +4,27 @@ Migration Guides: Kilted Kaiju to Lyrical Luth
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 This list summarizes important changes between Kilted Kaiju (previous) and Lyrical Luth (current) releases, where changes to user code might be necessary.
 
+General
+*****************************
+* The controllers no longer export ``generate_parameter_library`` to downstream packages: they depend on it only at build time and on ``generate_parameter_library_runtime_cpp`` at runtime, so that the code generator is not installed on the target system. Packages that call ``generate_parameter_library()`` have to add ``find_package(generate_parameter_library REQUIRED)`` and the dependency in their ``package.xml`` themselves, see the `generate_parameter_library README <https://github.com/ros-tooling/generate_parameter_library#readme>`__. (`#2846 <https://github.com/ros-controls/ros2_controllers/pull/2846>`__)
+
+  .. code-block:: cmake
+
+     # Old: generate_parameter_library was found through e.g. steering_controllers_library
+     find_package(steering_controllers_library REQUIRED)
+     generate_parameter_library(my_controller_parameters src/my_controller_parameters.yaml)
+
+     # New
+     find_package(steering_controllers_library REQUIRED)
+     find_package(generate_parameter_library REQUIRED)
+     generate_parameter_library(my_controller_parameters src/my_controller_parameters.yaml)
+
+  .. code-block:: xml
+
+     <!-- New: add to package.xml -->
+     <build_depend>generate_parameter_library</build_depend>
+     <depend>generate_parameter_library_runtime_cpp</depend>
+
 joint_state_broadcaster
 *****************************
 * Removed interfaces with other data types than double for publishing to ``dynamic_joint_states``. (`#2115 <https://github.com/ros-controls/ros2_controllers/pull/2115>`_).
@@ -14,6 +35,20 @@ joint_state_broadcaster
   * :ref:`state_interfaces_broadcaster <state_interfaces_broadcaster_userdoc>` for broadcasting arbitrary state interfaces
   * :ref:`gpio_controllers <gpio_controllers_userdoc>` for GPIO and custom hardware interfaces
   * `pal_statistics <https://github.com/pal-robotics/pal_statistics>`_ for flexible runtime statistics publishing
+
+range_sensor_broadcaster
+*****************************
+* Invalid sensor metadata is now rejected: ``radiation_type`` must be ``0`` or ``1``, ``field_of_view`` and ``variance`` must not be negative, and ``min_range`` must not exceed ``max_range``. (`#2777 <https://github.com/ros-controls/ros2_controllers/pull/2777>`_)
+  Set both limits if ``max_range`` is below the default ``min_range`` of ``0.52``:
+
+  .. code-block:: yaml
+
+     # Old: accepted, but min_range (default 0.52) is greater than max_range
+     max_range: 0.3
+
+     # New
+     min_range: 0.02
+     max_range: 0.3
 
 effort_controllers
 *****************************

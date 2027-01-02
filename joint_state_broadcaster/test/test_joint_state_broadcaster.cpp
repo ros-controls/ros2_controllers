@@ -410,6 +410,46 @@ TEST_F(JointStateBroadcasterTest, ActivateTestWithoutJointsParameterWithRobotDes
   ASSERT_THAT(joint_state_msg.effort, SizeIs(NUM_JOINTS));
 }
 
+TEST_F(JointStateBroadcasterTest, JointsFromURDFAreOrderedAlphabetically)
+{
+  const std::string urdf = R"(
+<robot name="test">
+  <link name="base"/>
+  <link name="link1"/>
+  <link name="link2"/>
+  <joint name="z_joint" type="continuous">
+    <parent link="base"/>
+    <child link="link1"/>
+  </joint>
+  <joint name="a_joint" type="continuous">
+    <parent link="link1"/>
+    <child link="link2"/>
+  </joint>
+</robot>
+)";
+  init_broadcaster_and_set_parameters(urdf, {}, {});
+  ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+
+  const auto state_if_conf = state_broadcaster_->state_interface_configuration();
+  ASSERT_THAT(state_if_conf.names, SizeIs(6));
+
+  // the controller manager assigns the interfaces in the requested order
+  std::vector<LoanedStateInterface> state_ifs;
+  for (const auto & name : state_if_conf.names)
+  {
+    const auto pos = name.rfind('/');
+    state_ifs.emplace_back(
+      std::make_shared<hardware_interface::StateInterface>(
+        name.substr(0, pos), name.substr(pos + 1)));
+  }
+  state_broadcaster_->assign_interfaces({}, std::move(state_ifs));
+  ASSERT_TRUE(activate_succeeds(state_broadcaster_));
+
+  EXPECT_THAT(
+    state_broadcaster_->joint_state_msg_.name,
+    ElementsAreArray({std::string("a_joint"), std::string("z_joint")}));
+}
+
 TEST_F(JointStateBroadcasterTest, ActivateTestWithJointsAndNoInterfaces)
 {
   const std::vector<std::string> JOINT_NAMES = {"joint1"};
@@ -1266,4 +1306,69 @@ TEST_F(JointStateBroadcasterTest, CorrectMappingWhenInterfaceReadFailsTest)
   EXPECT_EQ(names[2], JOINT_NAMES[2]);
   EXPECT_DOUBLE_EQ(pos[2], INIT_POS[2])
     << "joint3's position slot has wrong value — map_index was shifted by the nullopt";
+}
+
+TEST_F(JointStateBroadcasterTest, FilteringDisabledWithPartialSelection)
+{
+  const std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>> selections = {
+    {{}, {}}, {{joint_names_[0]}, {}}, {{}, {HW_IF_POSITION}}};
+  auto non_urdf_joint =
+    std::make_shared<hardware_interface::StateInterface>("non_urdf_joint", HW_IF_POSITION);
+  ASSERT_TRUE(non_urdf_joint->set_value(4.2));
+  for (const auto & robot_description : {std::string(""), std::string(kThreeJointURDF)})
+  {
+    for (const auto & selection : selections)
+    {
+      SCOPED_TRACE(robot_description.empty() ? "without URDF" : "with URDF");
+      SCOPED_TRACE(selection.first.empty() ? "no joints" : "explicit joints");
+      SCOPED_TRACE(selection.second.empty() ? "no interfaces" : "explicit interfaces");
+      state_broadcaster_ = std::make_unique<FriendJointStateBroadcaster>();
+      init_broadcaster_and_set_parameters(
+        robot_description, selection.first, selection.second,
+        {rclcpp::Parameter("use_urdf_to_filter", false)});
+      std::vector<LoanedStateInterface> state_ifs;
+      state_ifs.emplace_back(joint_1_pos_state_);
+      state_ifs.emplace_back(non_urdf_joint);
+      state_broadcaster_->assign_interfaces({}, std::move(state_ifs));
+      ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+      const auto config = state_broadcaster_->state_interface_configuration();
+      EXPECT_EQ(config.type, controller_interface::interface_configuration_type::ALL);
+      EXPECT_THAT(config.names, IsEmpty());
+      ASSERT_TRUE(activate_succeeds(state_broadcaster_));
+      ASSERT_EQ(
+        state_broadcaster_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+        controller_interface::return_type::OK);
+      EXPECT_THAT(
+        state_broadcaster_->joint_state_msg_.name,
+        ElementsAreArray({joint_names_[0], std::string("non_urdf_joint")}));
+      EXPECT_THAT(
+        state_broadcaster_->joint_state_msg_.position, ElementsAreArray({joint_values_[0], 4.2}));
+      ASSERT_TRUE(deactivate_succeeds(state_broadcaster_));
+    }
+  }
+}
+
+TEST_F(JointStateBroadcasterTest, FilteringEnabledWithPartialSelection)
+{
+  const std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>> selections = {
+    {{}, {}}, {{joint_names_[0]}, {}}, {{}, {HW_IF_POSITION}}};
+  for (const auto & selection : selections)
+  {
+    SCOPED_TRACE(selection.first.empty() ? "no joints" : "explicit joints");
+    SCOPED_TRACE(selection.second.empty() ? "no interfaces" : "explicit interfaces");
+    state_broadcaster_ = std::make_unique<FriendJointStateBroadcaster>();
+    SetUpStateBroadcaster(selection.first, selection.second);
+    ASSERT_TRUE(configure_succeeds(state_broadcaster_));
+    const auto config = state_broadcaster_->state_interface_configuration();
+    EXPECT_EQ(
+      config.type, controller_interface::interface_configuration_type::INDIVIDUAL_BEST_EFFORT);
+    EXPECT_THAT(config.names, SizeIs(9));
+    ASSERT_TRUE(activate_succeeds(state_broadcaster_));
+    ASSERT_EQ(
+      state_broadcaster_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+      controller_interface::return_type::OK);
+    EXPECT_THAT(state_broadcaster_->joint_state_msg_.name, ElementsAreArray(joint_names_));
+    EXPECT_THAT(state_broadcaster_->joint_state_msg_.position, ElementsAreArray(joint_values_));
+    ASSERT_TRUE(deactivate_succeeds(state_broadcaster_));
+  }
 }
