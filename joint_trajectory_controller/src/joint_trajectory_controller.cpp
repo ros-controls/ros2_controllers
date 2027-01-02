@@ -442,8 +442,11 @@ controller_interface::return_type JointTrajectoryController::update(
       // have we reached the end, are not holding position, and is a timeout configured?
       // Check after the goal tolerances: queue_fault_stop() sets rt_is_holding_, which skips them
       // and would let an active goal succeed outside its tolerances
+      // A pending goal has already reset rt_is_holding_, but its trajectory is not active yet:
+      // don't replace it because the previous trajectory ended long ago
       const bool cmd_timed_out = !before_last_point && !rt_is_holding_ && cmd_timeout_ > 0.0 &&
-                                 time_difference > cmd_timeout_;
+                                 time_difference > cmd_timeout_ &&
+                                 (rt_active_goal_local_ || !rt_has_pending_goal_);
       if (cmd_timed_out)
       {
         RCLCPP_WARN(logger, "Aborted due to command timeout");

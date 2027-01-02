@@ -1522,6 +1522,27 @@ TEST_F(TestTrajectoryActions, cmd_timeout_aborts_goal_outside_goal_tolerance)
     common_action_result_code_);
 }
 
+TEST_F(TestTrajectoryActions, cmd_timeout_does_not_drop_goal_accepted_while_holding)
+{
+  std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.goal_time", 0.001), rclcpp::Parameter("cmd_timeout", 0.2)};
+  SetUpExecutor(params);
+  // holds for 0.3 s, i.e., longer than cmd_timeout. update() runs without pause in its own thread,
+  // so some cycles fall between accepting the goal and activating it
+  SetUpControllerHardware();
+
+  JointTrajectoryPoint point;
+  point.time_from_start = rclcpp::Duration::from_seconds(0.1);
+  point.positions = {4.0, 5.0, 6.0};
+  auto gh_future = sendActionGoal({point}, 1.0, goal_options_);
+  controller_hw_thread_.join();
+
+  ASSERT_TRUE(gh_future.get());
+  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, common_resultcode_);
+  // the goal must have been executed, not replaced by holding the initial position
+  expectCommandPoint(point.positions);
+}
+
 TEST_P(TestTrajectoryActionsTestParameterized, test_no_time_from_start_state_tolerance_fail)
 {
   // set joint tolerance parameters
