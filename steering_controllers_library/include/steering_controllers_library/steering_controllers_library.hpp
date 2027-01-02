@@ -18,6 +18,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -113,6 +114,9 @@ protected:
   std::shared_ptr<steering_controllers_library::ParamListener> param_listener_;
   steering_controllers_library::Params params_;
 
+  void store_received_reference(
+    const ControllerTwistReferenceMsg & reference, const builtin_interfaces::msg::Time & stamp);
+
   // the RT Box containing the command message
   realtime_tools::RealtimeThreadSafeBox<ControllerTwistReferenceMsg> input_ref_;
   // save the last reference in case of unable to get value from box
@@ -186,6 +190,15 @@ protected:
 private:
   // callback for topic interface
   void reference_callback(const std::shared_ptr<const ControllerTwistReferenceMsg> msg);
+
+  // Read and increment the received sequence while holding the input_ref_ lock.
+  uint64_t received_reference_sequence_ = 0;
+  uint64_t last_reference_sequence_ = 0;
+  bool reference_timed_out_ = false;
+
+  std::vector<double> last_traction_commands_;
+  bool last_command_written_ = false;
+  bool last_command_was_turn_in_place_ = false;
 };
 
 }  // namespace steering_controllers_library
