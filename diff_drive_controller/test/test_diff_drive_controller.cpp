@@ -15,6 +15,7 @@
 #include <gmock/gmock.h>
 
 #include <chrono>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -1418,6 +1419,69 @@ TEST_F(TestDiffDriveController, zero_cmd_vel_timeout_disables_timeout)
     << "Wheels should not halt when cmd_vel_timeout is disabled";
 
   // Deactivate and cleanup
+  ASSERT_TRUE(deactivate_succeeds(controller_));
+  ASSERT_TRUE(cleanup_succeeds(controller_));
+  executor.cancel();
+}
+
+TEST_F(TestDiffDriveController, non_finite_commands_do_not_prevent_timeout)
+{
+  // choose radius = 1 so that the command values (rev/s) are the same as the linear velocity (m/s)
+  ASSERT_EQ(
+    InitController(
+      left_wheel_names, right_wheel_names,
+      {rclcpp::Parameter("wheel_radius", 1.0), rclcpp::Parameter("cmd_vel_timeout", 0.5)}),
+    controller_interface::return_type::OK);
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(controller_->get_node()->get_node_base_interface());
+
+  ASSERT_TRUE(controller_->set_chained_mode(false));
+  ASSERT_TRUE(configure_succeeds(controller_));
+  assignResourcesPosFeedback();
+  ASSERT_TRUE(activate_succeeds(controller_));
+  waitForSetup(executor);
+
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  const double linear = 1.0;
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+
+  const std::vector<std::pair<double, double>> invalid_commands = {
+    {nan, 0.0}, {0.0, nan}, {inf, 0.0}, {0.0, -inf}};
+  for (const auto & [invalid_linear, invalid_angular] : invalid_commands)
+  {
+    SCOPED_TRACE(
+      "linear.x: " + std::to_string(invalid_linear) +
+      ", angular.z: " + std::to_string(invalid_angular));
+
+    const rclcpp::Time valid_stamp = pub_node->get_clock()->now();
+    publish_timestamped(linear, 0.0, valid_stamp);
+    controller_->wait_for_twist(executor);
+    ASSERT_EQ(controller_->update(valid_stamp, period), controller_interface::return_type::OK);
+    ASSERT_EQ(linear, left_wheel_vel_cmd_->get_optional().value());
+    ASSERT_EQ(linear, right_wheel_vel_cmd_->get_optional().value());
+
+    // stamped later than the timeout of the valid command
+    const auto invalid_stamp = valid_stamp + rclcpp::Duration::from_seconds(1.0);
+    publish_timestamped(invalid_linear, invalid_angular, invalid_stamp);
+    controller_->wait_for_twist(executor);
+
+    ASSERT_EQ(
+      controller_->update(valid_stamp + rclcpp::Duration::from_seconds(0.4), period),
+      controller_interface::return_type::OK);
+    EXPECT_EQ(linear, left_wheel_vel_cmd_->get_optional().value())
+      << "The last valid command should hold until it times out";
+    EXPECT_EQ(linear, right_wheel_vel_cmd_->get_optional().value())
+      << "The last valid command should hold until it times out";
+
+    ASSERT_EQ(controller_->update(invalid_stamp, period), controller_interface::return_type::OK);
+    EXPECT_EQ(0.0, left_wheel_vel_cmd_->get_optional().value())
+      << "Wheels should halt when the last valid command timed out";
+    EXPECT_EQ(0.0, right_wheel_vel_cmd_->get_optional().value())
+      << "Wheels should halt when the last valid command timed out";
+  }
+
   ASSERT_TRUE(deactivate_succeeds(controller_));
   ASSERT_TRUE(cleanup_succeeds(controller_));
   executor.cancel();
