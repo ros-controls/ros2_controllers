@@ -4,7 +4,7 @@ bicycle_steering_controller:
       type: double,
       default_value: 0.0,
       description: "Distance between front and rear wheel. For details see: https://en.wikipedia.org/wiki/Wheelbase",
-      read_only: false,
+      read_only: true,
       validation: {
         gt<>: [0.0]
       }
@@ -15,7 +15,7 @@ bicycle_steering_controller:
       type: double,
       default_value: 0.0,
       description: "Traction wheel radius.",
-      read_only: false,
+      read_only: true,
       validation: {
         gt<>: [0.0]
       }

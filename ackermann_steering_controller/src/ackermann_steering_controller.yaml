@@ -5,7 +5,7 @@ ackermann_steering_controller:
       type: double,
       default_value: 0.0,
       description: "(Optional) Steering wheel track length. If not set, 'traction_track_width' will be used.",
-      read_only: false,
+      read_only: true,
     }
 
   traction_track_width:
@@ -13,7 +13,7 @@ ackermann_steering_controller:
       type: double,
       default_value: 0.0,
       description: "Traction wheel track length. For details see: https://en.wikipedia.org/wiki/Wheelbase",
-      read_only: false,
+      read_only: true,
       validation: {
         gt<>: [0.0]
       }
@@ -24,7 +24,7 @@ ackermann_steering_controller:
       type: double,
       default_value: 0.0,
       description: "Distance between front and rear wheels. For details see: https://en.wikipedia.org/wiki/Wheelbase",
-      read_only: false,
+      read_only: true,
       validation: {
         gt<>: [0.0]
       }
@@ -35,7 +35,7 @@ ackermann_steering_controller:
       type: double,
       default_value: 0.0,
       description: "Traction wheels radius.",
-      read_only: false,
+      read_only: true,
       validation: {
         gt<>: [0.0]
       }
