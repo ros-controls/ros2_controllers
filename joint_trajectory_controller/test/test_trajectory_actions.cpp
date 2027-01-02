@@ -1509,17 +1509,17 @@ TEST_F(TestTrajectoryActions, cmd_timeout_aborts_goal_outside_goal_tolerance)
   // separate command from states -> goal will never be reached
   SetUpExecutor(params, true);
   // trajectory of 1.0 s, goal_time_tolerance of 1.0 s -> cmd_timeout fires first
-  ASSERT_TRUE(SendGoalAndStartMoving());
+  const auto goal_handle = SendGoalAndStartMoving();
+  ASSERT_TRUE(goal_handle);
+  auto result_future = action_client_->async_get_result(goal_handle);
   UpdateCycles(160);
 
-  for (size_t k = 0; k < 100 && common_resultcode_ == rclcpp_action::ResultCode::UNKNOWN; ++k)
-  {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, common_resultcode_);
+  ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(2)));
+  const auto result = result_future.get();
+  EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, result.code);
   EXPECT_EQ(
     control_msgs::action::FollowJointTrajectory_Result::GOAL_TOLERANCE_VIOLATED,
-    common_action_result_code_);
+    result.result->error_code);
 }
 
 TEST_F(TestTrajectoryActions, cmd_timeout_does_not_drop_goal_accepted_while_holding)
@@ -1535,10 +1535,13 @@ TEST_F(TestTrajectoryActions, cmd_timeout_does_not_drop_goal_accepted_while_hold
   point.time_from_start = rclcpp::Duration::from_seconds(0.1);
   point.positions = {4.0, 5.0, 6.0};
   auto gh_future = sendActionGoal({point}, 1.0, goal_options_);
+  const auto goal_handle = gh_future.get();
+  ASSERT_TRUE(goal_handle);
+  auto result_future = action_client_->async_get_result(goal_handle);
   controller_hw_thread_.join();
 
-  ASSERT_TRUE(gh_future.get());
-  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, common_resultcode_);
+  ASSERT_EQ(std::future_status::ready, result_future.wait_for(std::chrono::seconds(2)));
+  EXPECT_EQ(rclcpp_action::ResultCode::SUCCEEDED, result_future.get().code);
   // the goal must have been executed, not replaced by holding the initial position
   expectCommandPoint(point.positions);
 }
