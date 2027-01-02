@@ -1497,6 +1497,31 @@ TEST_P(TestTrajectoryActionsTestParameterized, test_goal_tolerances_fail)
   expectCommandPoint(INITIAL_POS_JOINTS);
 }
 
+TEST_F(TestTrajectoryActions, cmd_timeout_aborts_goal_outside_goal_tolerance)
+{
+  std::vector<rclcpp::Parameter> params = {
+    rclcpp::Parameter("constraints.joint1.goal", 0.1),
+    rclcpp::Parameter("constraints.joint2.goal", 0.1),
+    rclcpp::Parameter("constraints.joint3.goal", 0.1),
+    // cmd_timeout is only active if it is greater than the configured goal_time
+    rclcpp::Parameter("constraints.goal_time", 0.001), rclcpp::Parameter("cmd_timeout", 0.5)};
+
+  // separate command from states -> goal will never be reached
+  SetUpExecutor(params, true);
+  // trajectory of 1.0 s, goal_time_tolerance of 1.0 s -> cmd_timeout fires first
+  ASSERT_TRUE(SendGoalAndStartMoving());
+  UpdateCycles(160);
+
+  for (size_t k = 0; k < 100 && common_resultcode_ == rclcpp_action::ResultCode::UNKNOWN; ++k)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(rclcpp_action::ResultCode::ABORTED, common_resultcode_);
+  EXPECT_EQ(
+    control_msgs::action::FollowJointTrajectory_Result::GOAL_TOLERANCE_VIOLATED,
+    common_action_result_code_);
+}
+
 TEST_P(TestTrajectoryActionsTestParameterized, test_no_time_from_start_state_tolerance_fail)
 {
   // set joint tolerance parameters

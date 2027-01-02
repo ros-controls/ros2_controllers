@@ -401,17 +401,6 @@ controller_interface::return_type JointTrajectoryController::update(
       const bool before_last_point = end_segment_itr != current_trajectory_->end();
       rt_goal_tolerances_.try_get([&](const SegmentTolerances & tol) { active_tol_ = tol; });
 
-      // have we reached the end, are not holding position, and is a timeout configured?
-      // Check independently of other tolerances
-      if (
-        !before_last_point && !rt_is_holding_ && cmd_timeout_ > 0.0 &&
-        time_difference > cmd_timeout_)
-      {
-        RCLCPP_WARN(logger, "Aborted due to command timeout");
-
-        queue_fault_stop();
-      }
-
       // Check state/goal tolerance
       for (size_t index = 0; index < dof_; ++index)
       {
@@ -448,6 +437,18 @@ controller_interface::return_type JointTrajectoryController::update(
             }
           }
         }
+      }
+
+      // have we reached the end, are not holding position, and is a timeout configured?
+      // Check after the goal tolerances: queue_fault_stop() sets rt_is_holding_, which skips them
+      // and would let an active goal succeed outside its tolerances
+      const bool cmd_timed_out = !before_last_point && !rt_is_holding_ && cmd_timeout_ > 0.0 &&
+                                 time_difference > cmd_timeout_;
+      if (cmd_timed_out)
+      {
+        RCLCPP_WARN(logger, "Aborted due to command timeout");
+
+        queue_fault_stop();
       }
 
       // set values for next hardware write() if tolerance is met
@@ -545,10 +546,12 @@ controller_interface::return_type JointTrajectoryController::update(
             rt_new_trajectory_msg_.try_set([msg = set_success_trajectory_point()](auto & m)
                                            { m = msg; });
           }
-          else if (!within_goal_time)
+          else if (!within_goal_time || cmd_timed_out)
           {
-            const std::string error_string = "Aborted due to goal_time_tolerance exceeding by " +
-                                             std::to_string(time_difference) + " seconds";
+            const std::string error_string =
+              (within_goal_time ? "Aborted due to cmd_timeout, time since last trajectory point: "
+                                : "Aborted due to goal_time_tolerance exceeding by ") +
+              std::to_string(time_difference) + " seconds";
 
             auto result = std::make_shared<FollowJTrajAction::Result>();
             result->set__error_code(FollowJTrajAction::Result::GOAL_TOLERANCE_VIOLATED);
