@@ -42,6 +42,26 @@ TEST_F(BicycleSteeringControllerTest, all_parameters_set_configure_success)
   ASSERT_EQ(controller_->bicycle_params_.traction_wheel_radius, traction_wheel_radius_);
 }
 
+TEST_F(BicycleSteeringControllerTest, configure_time_parameters_are_read_only)
+{
+  SetUpController();
+  ASSERT_TRUE(configure_succeeds(controller_));
+  ASSERT_TRUE(activate_succeeds(controller_));
+
+  const std::vector<rclcpp::Parameter> configure_time_params = {
+    rclcpp::Parameter("wheelbase", 2.0),
+    rclcpp::Parameter("traction_wheel_radius", 0.5),
+  };
+  for (const auto & param : configure_time_params)
+  {
+    const double original = controller_->get_node()->get_parameter(param.get_name()).as_double();
+    EXPECT_FALSE(controller_->get_node()->set_parameter(param).successful) << param.get_name();
+    EXPECT_DOUBLE_EQ(
+      controller_->get_node()->get_parameter(param.get_name()).as_double(), original)
+      << param.get_name();
+  }
+}
+
 TEST_F(BicycleSteeringControllerTest, check_exported_interfaces)
 {
   SetUpController();

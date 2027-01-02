@@ -4,7 +4,7 @@ tricycle_steering_controller:
       type: double,
       default_value: 0.0,
       description: "Axle track, only for dual-traction configuration. Distance between the two traction wheels.",
-      read_only: false,
+      read_only: true,
     }
 
   wheelbase:
@@ -12,7 +12,7 @@ tricycle_steering_controller:
       type: double,
       default_value: 0.0,
       description: "Distance between front and rear wheels. For details see: https://en.wikipedia.org/wiki/Wheelbase",
-      read_only: false,
+      read_only: true,
       validation: {
         gt<>: [0.0]
       }
@@ -23,7 +23,7 @@ tricycle_steering_controller:
       type: double,
       default_value: 0.0,
       description: "Traction wheels radius.",
-      read_only: false,
+      read_only: true,
       validation: {
         gt<>: [0.0]
       }
