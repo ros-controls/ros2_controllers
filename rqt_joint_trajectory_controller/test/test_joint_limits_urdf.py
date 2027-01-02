@@ -141,8 +141,8 @@ def test_revolute_joint_has_position_limits_true():
 # ---------------------------------------------------------------------------
 # Group 2: Continuous joint — like a wheel, no position bounds.
 # When lower/upper are absent, urdf_parser_py defaults them to 0.
-# Our code detects min >= max and defaults to -pi / +pi so the slider
-# has a usable range.
+# Our code detects min >= max and leaves bounds as None so the UI can hide
+# the slider and keep the spin box unbounded without clamping.
 # ---------------------------------------------------------------------------
 
 
@@ -151,25 +151,60 @@ def test_continuous_joint_appears_in_result():
     assert "wheel" in result
 
 
-def test_continuous_joint_min_defaults_to_minus_pi():
+def test_continuous_joint_min_is_none():
     result = parse_joint_limits(_robot(_continuous("wheel", 5.0)), ["wheel"])
-    assert result["wheel"]["min_position"] == pytest.approx(-math.pi)
+    assert result["wheel"]["min_position"] is None
 
 
-def test_continuous_joint_max_defaults_to_plus_pi():
+def test_continuous_joint_max_is_none():
     result = parse_joint_limits(_robot(_continuous("wheel", 5.0)), ["wheel"])
-    assert result["wheel"]["max_position"] == pytest.approx(math.pi)
+    assert result["wheel"]["max_position"] is None
 
 
-def test_continuous_joint_has_position_limits_true():
-    # Continuous joints are unbounded — it still gets position limits to activate the slider
+def test_continuous_joint_has_position_limits_false_and_is_controllable():
     result = parse_joint_limits(_robot(_continuous("wheel", 5.0)), ["wheel"])
-    assert result["wheel"]["has_position_limits"] is True
+    assert result["wheel"]["has_position_limits"] is False
+    assert result["wheel"]["controllable"] is True
 
 
 def test_continuous_joint_velocity_is_preserved():
     result = parse_joint_limits(_robot(_continuous("wheel", 5.0)), ["wheel"])
     assert result["wheel"]["max_velocity"] == pytest.approx(5.0)
+
+
+def test_continuous_joint_with_safety_controller_soft_limits():
+    urdf = _robot(
+        '<link name="wheel_link"/>'
+        '<joint name="wheel" type="continuous">'
+        '<parent link="base"/><child link="wheel_link"/>'
+        '<limit velocity="5.0" effort="10.0"/>'
+        '<safety_controller soft_lower_limit="-1.5" soft_upper_limit="1.5"'
+        ' k_position="100" k_velocity="10"/>'
+        "</joint>"
+    )
+    soft = parse_joint_limits(urdf, ["wheel"], use_smallest_joint_limits=True)
+    assert soft["wheel"]["min_position"] == pytest.approx(-1.5)
+    assert soft["wheel"]["max_position"] == pytest.approx(1.5)
+    assert soft["wheel"]["has_position_limits"] is True
+    assert soft["wheel"]["controllable"] is True
+
+    hard = parse_joint_limits(urdf, ["wheel"], use_smallest_joint_limits=False)
+    assert hard["wheel"]["min_position"] is None
+    assert hard["wheel"]["max_position"] is None
+    assert hard["wheel"]["has_position_limits"] is False
+    assert hard["wheel"]["controllable"] is True
+
+
+def test_continuous_joint_missing_limit_tag_allow_incomplete_true_is_not_controllable():
+    urdf = _robot(
+        '<link name="wheel_link"/>'
+        '<joint name="wheel" type="continuous">'
+        '<parent link="base"/><child link="wheel_link"/>'
+        "</joint>"
+    )
+    result = parse_joint_limits(urdf, ["wheel"], allow_incomplete_joints=True)
+    assert result["wheel"]["has_position_limits"] is False
+    assert result["wheel"]["controllable"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -382,6 +417,7 @@ def test_missing_limit_tag_allow_incomplete_true_returns_disabled_joint():
     )
     result = parse_joint_limits(urdf, ["j"], allow_incomplete_joints=True)
     assert result["j"]["has_position_limits"] is False
+    assert result["j"]["controllable"] is False
     assert result["j"]["min_position"] == pytest.approx(-2.0 * math.pi)
     assert result["j"]["max_position"] == pytest.approx(2.0 * math.pi)
     assert result["j"]["max_velocity"] == pytest.approx(1.0)
@@ -412,6 +448,7 @@ def test_missing_lower_upper_allow_incomplete_true_returns_disabled_joint():
     )
     result = parse_joint_limits(urdf, ["j"], allow_incomplete_joints=True)
     assert result["j"]["has_position_limits"] is False
+    assert result["j"]["controllable"] is False
     assert result["j"]["min_position"] == pytest.approx(-2.0 * math.pi)
     assert result["j"]["max_position"] == pytest.approx(2.0 * math.pi)
     assert result["j"]["max_velocity"] == pytest.approx(1.0)
