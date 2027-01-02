@@ -77,7 +77,11 @@ protected:
                            << " twist=" << linear << "," << angular << " dt=" << dt);
     steering_kinematics::SteeringKinematics odom(1);
     odom.set_odometry_type(GetParam().type);
-    odom.set_odometry(initial.x, initial.y, initial.heading);
+    // There is no setter for the pose on this branch: turn, drive straight, and turn in place.
+    const double bearing = std::atan2(initial.y, initial.x);
+    odom.update_open_loop(0.0, bearing, 1.0);
+    odom.update_open_loop(std::hypot(initial.x, initial.y), 0.0, 1.0);
+    odom.update_open_loop(0.0, initial.heading - bearing, 1.0);
     odom.update_open_loop(linear, angular, dt);
 
     EXPECT_THAT(
