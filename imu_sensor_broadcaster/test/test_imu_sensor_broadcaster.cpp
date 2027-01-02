@@ -23,6 +23,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -117,9 +118,9 @@ void IMUSensorBroadcasterTest::SetUpIMUBroadcaster(
 void IMUSensorBroadcasterTest::subscribe_and_get_message(sensor_msgs::msg::Imu & imu_msg)
 {
   // create a new subscriber
-  sensor_msgs::msg::Imu::SharedPtr received_msg;
+  sensor_msgs::msg::Imu::ConstSharedPtr received_msg;
   rclcpp::Node test_subscription_node("test_subscription_node");
-  auto subs_callback = [&](const sensor_msgs::msg::Imu::SharedPtr msg) { received_msg = msg; };
+  auto subs_callback = [&](const sensor_msgs::msg::Imu::ConstSharedPtr msg) { received_msg = msg; };
   auto subscription = test_subscription_node.create_subscription<sensor_msgs::msg::Imu>(
     "/test_imu_sensor_broadcaster/imu", 10, subs_callback);
   rclcpp::executors::SingleThreadedExecutor executor;
@@ -172,6 +173,24 @@ TEST_F(IMUSensorBroadcasterTest, SensorName_Configure_Success)
   auto state_if_conf = imu_broadcaster_->state_interface_configuration();
   ASSERT_THAT(state_if_conf.names, SizeIs(10lu));
   EXPECT_EQ(state_if_conf.type, controller_interface::interface_configuration_type::INDIVIDUAL);
+}
+
+TEST_F(IMUSensorBroadcasterTest, ConfigureCleanupConfigureSameInterfaces)
+{
+  SetUpIMUBroadcaster(
+    {rclcpp::Parameter("sensor_name", sensor_name_), rclcpp::Parameter("frame_id", frame_id_)});
+
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  const auto cmd_if_names = imu_broadcaster_->command_interface_configuration().names;
+  const auto state_if_names = imu_broadcaster_->state_interface_configuration().names;
+  ASSERT_THAT(state_if_names, SizeIs(10lu));
+  ASSERT_THAT(imu_broadcaster_->export_state_interfaces(), SizeIs(10lu));
+
+  ASSERT_TRUE(cleanup_succeeds(imu_broadcaster_));
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  EXPECT_EQ(imu_broadcaster_->command_interface_configuration().names, cmd_if_names);
+  EXPECT_EQ(imu_broadcaster_->state_interface_configuration().names, state_if_names);
+  EXPECT_THAT(imu_broadcaster_->export_state_interfaces(), SizeIs(10lu));
 }
 
 TEST_F(IMUSensorBroadcasterTest, SensorName_Activate_Success)
@@ -359,6 +378,41 @@ TEST_F(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset)
     imu_msg.linear_acceleration.y, exported_state_interfaces[8]->get_optional().value(), 1e-5);
   EXPECT_NEAR(
     imu_msg.linear_acceleration.z, exported_state_interfaces[9]->get_optional().value(), 1e-5);
+}
+
+TEST_F(IMUSensorBroadcasterTest, StaticCovariancesStayConstantWithRotationOffset)
+{
+  // different variances of x, y and z in the frame of the sensor
+  const std::vector<double> static_covariance = {0.01, 0., 0., 0., 0.04, 0., 0., 0., 0.09};
+  SetUpIMUBroadcaster(
+    {rclcpp::Parameter("sensor_name", sensor_name_), rclcpp::Parameter("frame_id", frame_id_),
+     rclcpp::Parameter("rotation_offset.yaw", M_PI_2),
+     rclcpp::Parameter("static_covariance_orientation", static_covariance),
+     rclcpp::Parameter("static_covariance_angular_velocity", static_covariance),
+     rclcpp::Parameter("static_covariance_linear_acceleration", static_covariance)});
+
+  ASSERT_TRUE(configure_succeeds(imu_broadcaster_));
+  ASSERT_TRUE(activate_succeeds(imu_broadcaster_));
+
+  // a yaw of 90 degrees swaps the variances of x and y
+  const std::array<double, 9> rotated_covariance = {{0.04, 0., 0., 0., 0.01, 0., 0., 0., 0.09}};
+  for (int cycle = 1; cycle <= 3; ++cycle)
+  {
+    SCOPED_TRACE("update cycle " + std::to_string(cycle));
+    ASSERT_EQ(
+      imu_broadcaster_->update(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+      controller_interface::return_type::OK);
+
+    const auto & message = imu_broadcaster_->state_message_;
+    EXPECT_EQ(message.header.frame_id, frame_id_);
+    for (size_t i = 0; i < 9; ++i)
+    {
+      // the orientation covariance refers to the fixed world frame and is not rotated
+      EXPECT_EQ(message.orientation_covariance[i], static_covariance[i]);
+      EXPECT_NEAR(message.angular_velocity_covariance[i], rotated_covariance[i], 1e-9);
+      EXPECT_NEAR(message.linear_acceleration_covariance[i], rotated_covariance[i], 1e-9);
+    }
+  }
 }
 
 TEST_F(IMUSensorBroadcasterTest, ExportedStateInterfacesTrackUpdates)

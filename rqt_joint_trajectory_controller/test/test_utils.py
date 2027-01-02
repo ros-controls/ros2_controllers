@@ -52,8 +52,10 @@ class _FakeGraphNode:
 
     def __init__(self, services):
         self._services = services
+        self.calls = 0
 
     def get_service_names_and_types(self):
+        self.calls += 1
         return self._services
 
 
@@ -246,6 +248,28 @@ def test_controller_manager_lister_uses_injected_node(_rclpy_ok):
     list_cm = utils.ControllerManagerLister(node)
 
     assert list_cm() == ["/foo"]
+
+
+def test_get_controller_managers_queries_graph_once():
+    node = _FakeGraphNode(_cm_services_under("/cm1") + _cm_services_under("/cm2"))
+
+    assert utils.get_controller_managers(node) == ["/cm1", "/cm2"]
+    assert node.calls == 1
+
+
+def test_is_controller_manager_queries_graph_once_and_rejects_incomplete():
+    services = _cm_services_under("/foo")
+    node = _FakeGraphNode(services)
+    assert utils.is_controller_manager(node, "/foo") is True
+    assert node.calls == 1
+
+    missing_one = _FakeGraphNode(services[:-1])
+    assert utils.is_controller_manager(missing_one, "/foo") is False
+    assert missing_one.calls == 1
+
+    wrong_type = _FakeGraphNode(services[:-1] + [(services[-1][0], ["std_srvs/srv/Empty"])])
+    assert utils.is_controller_manager(wrong_type, "/foo") is False
+    assert wrong_type.calls == 1
 
 
 # ---------------------------------------------------------------------------

@@ -29,6 +29,7 @@
 #include "imu_sensor_broadcaster/imu_sensor_broadcaster.hpp"
 
 using controller_interface::activate_succeeds;
+using controller_interface::cleanup_succeeds;
 using controller_interface::configure_succeeds;
 using controller_interface::deactivate_succeeds;
 
@@ -45,6 +46,7 @@ class FriendIMUSensorBroadcaster : public imu_sensor_broadcaster::IMUSensorBroad
   FRIEND_TEST(IMUSensorBroadcasterTest, UpdateTest);
   FRIEND_TEST(IMUSensorBroadcasterTest, SensorStatePublishTest);
   FRIEND_TEST(IMUSensorBroadcasterTest, SensorStatePublishTest_with_rotation_offset);
+  FRIEND_TEST(IMUSensorBroadcasterTest, StaticCovariancesStayConstantWithRotationOffset);
 };
 
 class IMUSensorBroadcasterTest : public ::testing::Test
